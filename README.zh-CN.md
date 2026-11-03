@@ -16,8 +16,6 @@
 
 支持 Windows 10 2004 及以上、Windows 11，x64。MIT 协议。构建未签名，SmartScreen 会提示。
 
-> **macOS 上游：** 原始 macOS 应用和共享的产品/安全文档在 [sudoHG/AskKey](https://github.com/sudoHG/AskKey)。本仓库是非官方 Windows 移植版，不包含 macOS 源码；上游项目不对本构建负责。
-
 ## 安装
 
 到 [Releases](https://github.com/A1mAssist/AskKey/releases) 下载 `AskKeySetup-<version>.exe` 并运行。一次 UAC 提示，把应用和 Windows Hello Guard 服务装进 `%ProgramFiles%\AskKey`。

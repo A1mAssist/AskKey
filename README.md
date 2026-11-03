@@ -16,8 +16,6 @@ Ask Key never hands stored plaintext back to the Agent. The approved process rec
 
 Windows 10 2004 or later, or Windows 11, x64. MIT licensed. The build is unsigned, so SmartScreen will warn.
 
-> **macOS upstream:** the original macOS app and the shared product/security documentation live at [sudoHG/AskKey](https://github.com/sudoHG/AskKey). This repository is an unofficial Windows port and contains no macOS source; the upstream project is not responsible for this build.
-
 ## Install
 
 Download `AskKeySetup-<version>.exe` from [Releases](https://github.com/A1mAssist/AskKey/releases) and run it. One UAC prompt installs the app and the Windows Hello Guard service into `%ProgramFiles%\AskKey`.
