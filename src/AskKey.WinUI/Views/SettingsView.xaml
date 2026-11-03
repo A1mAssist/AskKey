@@ -66,6 +66,17 @@
             </Grid>
             <Border Height="1" Background="{ThemeResource LineBrush}"/>
             <Grid Margin="16,14">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock local:Loc.Key="End timed allowances on lock" Style="{StaticResource HeadlineStyle}" FontSize="13"/>
+                <TextBlock local:Loc.Key="Locking Windows, sleeping or switching users ends every timed read allowance."
+                           Style="{StaticResource SecondaryTextStyle}" Margin="0,3,0,0"/>
+              </StackPanel>
+              <ToggleButton x:Name="AllowanceLockToggle" Grid.Column="1" Style="{StaticResource SettingsSwitchStyle}"
+                            Click="AllowanceLock_Click"/>
+            </Grid>
+            <Border Height="1" Background="{ThemeResource LineBrush}"/>
+            <Grid Margin="16,14">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
               <StackPanel>
                 <TextBlock local:Loc.Key="Appearance" Style="{StaticResource HeadlineStyle}" FontSize="13"/>

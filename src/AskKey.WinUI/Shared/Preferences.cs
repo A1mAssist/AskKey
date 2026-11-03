@@ -25,8 +25,9 @@ public sealed class Preferences
     }
 
     public bool HasCompletedOnboarding { get; set; }
-    public int DefaultTimedAllowanceMinutes { get; set; } = 30;
+    public int DefaultTimedAllowanceMinutes { get; set; } = 10;
     public bool TimedAllowanceEnabled { get; set; } = true;
+    public bool EndTimedAllowancesOnLock { get; set; }
     public bool ReadApprovalAuthenticationEnabled { get; set; } = true;
     public int SessionTimeoutSeconds { get; set; } = 300;
     public string HotkeyShortcut { get; set; } = "ctrlShiftSpace";
@@ -36,7 +37,7 @@ public sealed class Preferences
     public bool AutoCheckUpdates { get; set; } = true;
 
     /// <summary>
-    /// Takes the security-relevant values from the authenticated vault policy. These four
+    /// Takes the security-relevant values from the authenticated vault policy. These five
     /// are no longer read from settings.json, because that file is user-writable and a
     /// hand edit there would bypass the confirmation the UI requires.
     /// </summary>
@@ -46,6 +47,7 @@ public sealed class Preferences
         {
             ReadApprovalAuthenticationEnabled = policy.ReadApprovalAuthenticationEnabled;
             TimedAllowanceEnabled = policy.TimedAllowanceEnabled;
+            EndTimedAllowancesOnLock = policy.EndTimedAllowancesOnLock;
             DefaultTimedAllowanceMinutes = policy.DefaultTimedAllowanceMinutes;
             SessionTimeoutSeconds = policy.SessionTimeoutSeconds;
         }
@@ -62,6 +64,7 @@ public sealed class Preferences
             host.AuthenticateAndBeginManagement(reason),
             ReadApprovalAuthenticationEnabled,
             TimedAllowanceEnabled,
+            EndTimedAllowancesOnLock,
             DefaultTimedAllowanceMinutes,
             SessionTimeoutSeconds);
         AdoptSecurityPolicy(host.Vault.EffectivePolicy);

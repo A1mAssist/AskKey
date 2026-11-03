@@ -36,6 +36,7 @@ public sealed partial class Vault
         ManagementAuthenticator authenticator,
         bool readApprovalAuthenticationEnabled,
         bool timedAllowanceEnabled,
+        bool endTimedAllowancesOnLock,
         int defaultTimedAllowanceMinutes,
         int sessionTimeoutSeconds)
     {
@@ -44,6 +45,7 @@ public sealed partial class Vault
         var policy = EffectivePolicy.Copy();
         policy.ReadApprovalAuthenticationEnabled = readApprovalAuthenticationEnabled;
         policy.TimedAllowanceEnabled = timedAllowanceEnabled;
+        policy.EndTimedAllowancesOnLock = endTimedAllowancesOnLock;
         policy.DefaultTimedAllowanceMinutes =
             defaultTimedAllowanceMinutes is >= 1 and <= AgentAccessPolicy.MaximumTimedAllowanceMinutes
                 ? defaultTimedAllowanceMinutes
@@ -57,6 +59,13 @@ public sealed partial class Vault
         ApprovalRequests.SetReadAuthenticationEnabled(policy.ReadApprovalAuthenticationEnabled);
         UpdateDefaultTimedAllowanceMinutes(policy.DefaultTimedAllowanceMinutes);
         SetManagementSessionIdleLimit(TimeSpan.FromSeconds(policy.SessionTimeoutSeconds));
+    }
+
+    /// <summary>Ends every granted timed read allowance without locking the vault.</summary>
+    public void RevokeTimedAllowances()
+    {
+        ApprovalRequests.RevokeAllTimedAllowances();
+        NotifySnapshotRelevantChange();
     }
 
     public void ValidateStoreAvailability() => _ = BootstrapState();

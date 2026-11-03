@@ -31,6 +31,8 @@ public sealed class AgentAccessPolicyTests
 
         Assert.False(policy.AgentAccessPaused);
         Assert.True(policy.ReadApprovalAuthenticationEnabled);
+        Assert.False(policy.EndTimedAllowancesOnLock);
+        Assert.Equal(10, policy.DefaultTimedAllowanceMinutes);
         Assert.Single(written);
         Assert.NotNull(store.ConfigValue(PolicyKey));
     }
@@ -95,11 +97,11 @@ public sealed class AgentAccessPolicyTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(61)]
-    [InlineData(int.MaxValue)]
-    public void AnOutOfRangeTimedAllowanceFallsBackToTheStrictDefault(int minutes)
+    [InlineData(0, 5)]
+    [InlineData(-1, 5)]
+    [InlineData(61, 15)]
+    [InlineData(int.MaxValue, 15)]
+    public void AnOutOfRangeTimedAllowanceIsClampedToTheSupportedWindow(int minutes, int expected)
     {
         using var root = new TestDirectory();
         var key = TestCredentials.Key(16);
@@ -109,7 +111,23 @@ public sealed class AgentAccessPolicyTests
             store.SetConfigValue, key);
 
         var policy = AgentAccessPolicy.Load(store.ConfigValue, store.SetConfigValue, key, isNewLibrary: false);
-        Assert.Equal(5, policy.DefaultTimedAllowanceMinutes);
+        Assert.Equal(expected, policy.DefaultTimedAllowanceMinutes);
+    }
+
+    [Fact]
+    public void AnOlderThirtyMinuteAllowanceIsClampedAndWrittenBack()
+    {
+        using var root = new TestDirectory();
+        var key = TestCredentials.Key(20);
+        using var store = NewStore(root, key);
+        AgentAccessPolicy.TryWrite(
+            new AgentAccessPolicy { AgentAccessPaused = false, DefaultTimedAllowanceMinutes = 30 },
+            store.SetConfigValue, key);
+
+        var first = AgentAccessPolicy.Load(store.ConfigValue, store.SetConfigValue, key, isNewLibrary: false);
+        var second = AgentAccessPolicy.Load(store.ConfigValue, store.SetConfigValue, key, isNewLibrary: false);
+        Assert.Equal(15, first.DefaultTimedAllowanceMinutes);
+        Assert.Equal(15, second.DefaultTimedAllowanceMinutes);
     }
 
     [Theory]
@@ -140,6 +158,7 @@ public sealed class AgentAccessPolicyTests
             AgentAccessPaused = true,
             ReadApprovalAuthenticationEnabled = false,
             TimedAllowanceEnabled = false,
+            EndTimedAllowancesOnLock = true,
             DefaultTimedAllowanceMinutes = 15,
             SessionTimeoutSeconds = 900,
         };
@@ -149,6 +168,7 @@ public sealed class AgentAccessPolicyTests
         Assert.True(loaded.AgentAccessPaused);
         Assert.False(loaded.ReadApprovalAuthenticationEnabled);
         Assert.False(loaded.TimedAllowanceEnabled);
+        Assert.True(loaded.EndTimedAllowancesOnLock);
         Assert.Equal(15, loaded.DefaultTimedAllowanceMinutes);
         Assert.Equal(900, loaded.SessionTimeoutSeconds);
     }

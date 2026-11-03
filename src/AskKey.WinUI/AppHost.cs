@@ -36,6 +36,7 @@ public sealed class AppHost : IDisposable
     private BrokerFileWriteCoordinator? _fileWrites;
     private BrokerTextRuntime? _textRuntime;
     private SessionSwitchEventHandler? _sessionSwitchHandler;
+    private PowerModeChangedEventHandler? _powerModeChangedHandler;
     private ApprovalWindow? _activeApproval;
     private bool _sessionLocked;
     private bool _lockedApprovalReminderPosted;
@@ -102,10 +103,7 @@ public sealed class AppHost : IDisposable
             }
             // The authenticated policy owns these; settings.json no longer does, so a hand-edited
             // file cannot lengthen a session or switch off read authentication.
-            _preferences.AdoptSecurityPolicy(Vault.EffectivePolicy);
-            Vault.SetManagementSessionIdleLimit(TimeSpan.FromSeconds(_preferences.SessionTimeoutSeconds));
-            Vault.UpdateDefaultTimedAllowanceMinutes(_preferences.DefaultTimedAllowanceMinutes);
-            Vault.ApprovalRequests.SetReadAuthenticationEnabled(_preferences.ReadApprovalAuthenticationEnabled);
+            ApplySecurityPreferences();
             ConfigureApprovals();
             StartBroker();
             StartTrayAndHotkey();
@@ -474,11 +472,21 @@ public sealed class AppHost : IDisposable
         }
     }
 
+    private void ApplySecurityPreferences()
+    {
+        _preferences.AdoptSecurityPolicy(Vault.EffectivePolicy);
+        Vault.SetManagementSessionIdleLimit(TimeSpan.FromSeconds(_preferences.SessionTimeoutSeconds));
+        Vault.UpdateDefaultTimedAllowanceMinutes(_preferences.DefaultTimedAllowanceMinutes);
+        Vault.ApprovalRequests.SetReadAuthenticationEnabled(_preferences.ReadApprovalAuthenticationEnabled);
+    }
+
     /// <summary>Shared post-unlock state: the passphrase and Hello are both proof of possession.</summary>
     private void CompleteUnlock()
     {
         Vault.BeginManagementSession(new global::AskKey.Vault.ManagementAuthenticator(_ => true));
         IsLockedAtStartup = false;
+        // A locked start could only read the strict defaults; the real policy arrives now.
+        ApplySecurityPreferences();
         IsAgentAccessPaused = SafeIsAgentAccessPaused();
         _tray?.UpdatePaused(IsAgentAccessPaused);
         NotifyCredentialsChanged();
@@ -1039,6 +1047,17 @@ public sealed class AppHost : IDisposable
     {
         _sessionSwitchHandler = (_, args) => _dispatcher.TryEnqueue(() => ApplySessionSwitch(args.Reason));
         SystemEvents.SessionSwitch += _sessionSwitchHandler;
+        _powerModeChangedHandler = (_, args) =>
+        {
+            if (args.Mode == PowerModes.Suspend) _dispatcher.TryEnqueue(ApplyPowerSuspend);
+        };
+        SystemEvents.PowerModeChanged += _powerModeChangedHandler;
+    }
+
+    private void ApplyPowerSuspend()
+    {
+        if (Vault.EffectivePolicy.EndTimedAllowancesOnLock)
+            Vault.RevokeTimedAllowances();
     }
 
     private void ApplySessionSwitch(SessionSwitchReason reason)
@@ -1051,6 +1070,10 @@ public sealed class AppHost : IDisposable
             // disconnect ends it even though the vault key stays resident for the
             // Broker. The next management action must confirm again.
             Vault.EndManagementSession();
+            // The vault stays unlocked for the Broker; this only takes back the read
+            // allowances the user chose to end at lock.
+            if (Vault.EffectivePolicy.EndTimedAllowancesOnLock)
+                Vault.RevokeTimedAllowances();
             if (changed) _activeApproval?.DismissForPrivacy();
             RefreshPendingCount();
             return;
@@ -1276,6 +1299,11 @@ public sealed class AppHost : IDisposable
         {
             SystemEvents.SessionSwitch -= _sessionSwitchHandler;
             _sessionSwitchHandler = null;
+        }
+        if (_powerModeChangedHandler is not null)
+        {
+            SystemEvents.PowerModeChanged -= _powerModeChangedHandler;
+            _powerModeChangedHandler = null;
         }
         _expiryReminders?.Dispose();
         _hotkey?.Dispose();

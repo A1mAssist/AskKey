@@ -398,6 +398,11 @@ internal static class LocalizationCatalog
         ["The MCP server exposes 19 tools. Hidden credentials never appear in the catalog. Every read follows the credential's permission: Allow, Ask, or Hidden. Writes always require a fresh approval and device-owner confirmation."] = "MCP 服务提供 19 个工具。隐藏凭证不会出现在目录中。每次读取都遵循凭证权限：允许、每次询问或隐藏。写入始终需要重新批准并进行设备所有者确认。",
         ["The value is encrypted at rest and never returned to Agents in plaintext."] = "值在静止时加密，绝不会以明文返回给 Agent。",
         ["Timed read allowance"] = "限时读取允许",
+        ["End timed allowances on lock"] = "锁屏时结束限时允许",
+        ["Locking Windows, sleeping or switching users ends every timed read allowance."] =
+            "锁定 Windows、睡眠或切换用户时，结束所有限时读取允许。",
+        ["Manage timed allowances"] = "管理限时允许",
+        ["Manage timed allowance lock behavior"] = "管理限时允许的锁屏行为",
         ["TYPE"] = "类型",
         ["Type ERASE to confirm"] = "输入「抹除」以确认",
         ["Unlock Ask Key"] = "解锁请旨",

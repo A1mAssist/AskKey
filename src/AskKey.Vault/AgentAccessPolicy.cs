@@ -17,14 +17,15 @@ namespace AskKey.Vault;
 public sealed class AgentAccessPolicy
 {
     /// <summary>Bumped when the record layout changes so old records fail closed.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
-    public const int FallbackTimedAllowanceMinutes = 30;
+    public const int FallbackTimedAllowanceMinutes = 10;
+    public const int StrictTimedAllowanceMinutes = 5;
     public const int DefaultSessionTimeoutSeconds = 300;
 
-    // Settings offers 5/15/30/60 minutes. Anything longer is not a value the UI can
-    // produce, so a hand-edited record falls back to the strict default instead.
-    public const int MaximumTimedAllowanceMinutes = 60;
+    // Settings offers 5/10/15 minutes. Anything longer is not a value the UI can
+    // produce, so an older record is clamped once when it loads.
+    public const int MaximumTimedAllowanceMinutes = 15;
     public const int MaximumSessionTimeoutSeconds = 60 * 60;
 
     public const string ConfigKey = "agent_access_policy";
@@ -39,6 +40,7 @@ public sealed class AgentAccessPolicy
     public bool AgentAccessPaused { get; set; }
     public bool ReadApprovalAuthenticationEnabled { get; set; } = true;
     public bool TimedAllowanceEnabled { get; set; } = true;
+    public bool EndTimedAllowancesOnLock { get; set; }
     public int DefaultTimedAllowanceMinutes { get; set; } = FallbackTimedAllowanceMinutes;
     public int SessionTimeoutSeconds { get; set; } = DefaultSessionTimeoutSeconds;
 
@@ -49,7 +51,7 @@ public sealed class AgentAccessPolicy
         AgentAccessPaused = true,
         ReadApprovalAuthenticationEnabled = true,
         TimedAllowanceEnabled = true,
-        DefaultTimedAllowanceMinutes = 5,
+        DefaultTimedAllowanceMinutes = StrictTimedAllowanceMinutes,
         SessionTimeoutSeconds = 5 * 60,
     };
 
@@ -101,6 +103,19 @@ public sealed class AgentAccessPolicy
             var plaintext = VaultCrypto.Decrypt(Convert.FromBase64String(stored), PolicyKey(vaultKey));
             var policy = JsonSerializer.Deserialize<AgentAccessPolicy>(plaintext, JsonOptions);
             if (policy is null) return StrictDefaults();
+            // 1.0.x allowed 30 and 60-minute allowances. Clamp an older record once and
+            // persist it, so upgrading does not read as a tampered policy.
+            var clamped = policy.DefaultTimedAllowanceMinutes switch
+            {
+                < 1 => StrictTimedAllowanceMinutes,
+                > MaximumTimedAllowanceMinutes => MaximumTimedAllowanceMinutes,
+                _ => policy.DefaultTimedAllowanceMinutes,
+            };
+            if (clamped != policy.DefaultTimedAllowanceMinutes)
+            {
+                policy.DefaultTimedAllowanceMinutes = clamped;
+                TryWrite(policy, writeConfig, vaultKey);
+            }
             if (!IsInRange(policy)) return StrictDefaults();
             return policy;
         }
@@ -143,6 +158,7 @@ public sealed class AgentAccessPolicy
         AgentAccessPaused = AgentAccessPaused,
         ReadApprovalAuthenticationEnabled = ReadApprovalAuthenticationEnabled,
         TimedAllowanceEnabled = TimedAllowanceEnabled,
+        EndTimedAllowancesOnLock = EndTimedAllowancesOnLock,
         DefaultTimedAllowanceMinutes = DefaultTimedAllowanceMinutes,
         SessionTimeoutSeconds = SessionTimeoutSeconds,
         AdoptedFromMissingRecord = AdoptedFromMissingRecord,

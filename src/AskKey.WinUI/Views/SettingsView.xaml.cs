@@ -102,11 +102,14 @@ public partial class SettingsView : UserControl
                 .FirstOrDefault(option => option.Minutes ==
                     (preferences.TimedAllowanceEnabled ? preferences.DefaultTimedAllowanceMinutes : 0))
                 ?? AllowanceCombo.Items.OfType<AllowanceOption>().First();
+            AllowanceLockToggle.IsChecked = preferences.EndTimedAllowancesOnLock;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AccessRecordsButton, Loc.T("Access records"));
             // The switch shows no text, so its accessible name comes from the row title.
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LaunchToggle, Loc.T("Launch at login"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ReadAuthToggle,
                 Loc.T("Confirm before reading a credential"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AllowanceLockToggle,
+                Loc.T("End timed allowances on lock"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(HighSecurityToggle, Loc.T("High security mode"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AutoCheckUpdatesToggle,
                 Loc.T("Check for updates automatically"));
@@ -197,6 +200,13 @@ public partial class SettingsView : UserControl
         _host.Preferences.SaveSecuritySettings(_host, "Manage timed allowances");
     }
 
+    private void AllowanceLock_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _host.Preferences.EndTimedAllowancesOnLock = AllowanceLockToggle.IsChecked == true;
+        _host.Preferences.SaveSecuritySettings(_host, "Manage timed allowance lock behavior");
+    }
+
     private void UnlockDuration_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || UnlockDurationCombo.SelectedItem is not UnlockDurationOption option) return;
@@ -224,11 +234,8 @@ public partial class SettingsView : UserControl
         {
             new AllowanceOption(0, Loc.T("Off")),
             new AllowanceOption(5, Loc.F("{0} minutes", 5)),
+            new AllowanceOption(10, Loc.F("{0} minutes", 10)),
             new AllowanceOption(15, Loc.F("{0} minutes", 15)),
-            new AllowanceOption(30, Loc.F("{0} minutes", 30)),
-            new AllowanceOption(60, Loc.F("{0} minutes", 60)),
-            new AllowanceOption(120, Loc.F("{0} minutes", 120)),
-            new AllowanceOption(240, Loc.F("{0} minutes", 240)),
         };
         UnlockDurationCombo.ItemsSource = new[]
         {
