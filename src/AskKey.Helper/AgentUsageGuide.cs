@@ -40,6 +40,10 @@ internal static class AgentUsageGuide
         "MCP request_status may query a CLI ticket, but execution retries must stay on the original CLI or MCP route. Both routes use the same Broker approval policy. " +
         "No PTY or interactive stdin is supported.";
 
+    public const string Run =
+        "MCP run requires cwd: an existing absolute directory that is shown in the approval and used for execution. " +
+        "A missing or relative cwd is rejected; keep it unchanged when retrying the same operation_id.";
+
     public const string Resume =
         "For MCP run or CLI without --wait-for-approval, on approvalRequired the command has NOT run and will not run automatically when approved. " +
         "Keep the returned operationID as operation_id and retain all original arguments, cwd and environment. " +
@@ -56,7 +60,7 @@ internal static class AgentUsageGuide
         "Allow permission and timed allowances never authorize these writes. Metadata-only modification is supported; omitted metadata is preserved.";
 
     public static string Instructions => string.Join("\n\n",
-        Discovery, Delivery, MetadataWrites, OrganizationWrites, Resume, Cli);
+        Discovery, Delivery, Run, MetadataWrites, OrganizationWrites, Resume, Cli);
 
     public static string CatalogDescription => string.Join("\n\n", Discovery, Delivery, Cli);
 

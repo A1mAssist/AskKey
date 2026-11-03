@@ -263,15 +263,18 @@ internal static class McpTools
 
             case "run":
                 if (StringArray(arguments, "credentials") is not { Count: > 0 } credentials
-                    || StringArray(arguments, "command") is not { Count: > 0 } command)
+                    || StringArray(arguments, "command") is not { Count: > 0 } command
+                    || String(arguments, "cwd") is not { } cwd
+                    || !Path.IsPathFullyQualified(cwd))
                 {
-                    return McpResponses.Failure(id, -32602, "credentials and command are required");
+                    return McpResponses.Failure(
+                        id, -32602, "credentials, command and an absolute cwd are required");
                 }
                 var request = new BrokerTextRunRequest(
                     String(arguments, "operation_id") ?? Guid.NewGuid().ToString(),
                     command,
                     credentials,
-                    String(arguments, "cwd"),
+                    cwd,
                     CliRunner.CurrentEnvironment(),
                     String(arguments, "caller_name"),
                     String(arguments, "caller_purpose"));

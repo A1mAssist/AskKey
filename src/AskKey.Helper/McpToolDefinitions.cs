@@ -364,7 +364,7 @@ internal static class McpToolDefinitions
                     ["cwd"] = new JsonObject
                     {
                         ["type"] = "string",
-                        ["description"] = "Existing absolute working directory. Keep unchanged when resuming approval.",
+                        ["description"] = "Required existing absolute working directory. Keep unchanged when resuming approval.",
                     },
                     ["operation_id"] = new JsonObject
                     {
@@ -374,7 +374,7 @@ internal static class McpToolDefinitions
                     ["caller_name"] = StringSchema(),
                     ["caller_purpose"] = StringSchema(),
                 },
-                ["required"] = new JsonArray("credentials", "command"),
+                ["required"] = new JsonArray("credentials", "command", "cwd"),
             });
 
     private static JsonObject TextWrite(string name, string description, bool requiresValue)

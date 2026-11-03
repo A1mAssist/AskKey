@@ -22,7 +22,7 @@ public sealed class McpServerTests
         var rawLines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var inspection = MCPHelperContract.Inspect(
             string.Join("\n", rawLines.Take(2)), MCPHelperContract.Identity.AskKeyHelper);
-        Assert.Equal("1.0.3", inspection.Version);
+        Assert.Equal(AskKeyVersion.Current, inspection.Version);
         Assert.Equal(19, inspection.Tools.Count);
 
         var tools = lines[1]["result"]!["tools"]!.AsArray();
@@ -209,6 +209,7 @@ public sealed class McpServerTests
         {
             ["credentials"] = new JsonArray("token"),
             ["command"] = new JsonArray("cmd"),
+            ["cwd"] = Environment.CurrentDirectory,
             ["operation_id"] = "op-run",
         };
         var output = RunMcp(broker,
@@ -256,12 +257,32 @@ public sealed class McpServerTests
         {
             ["credentials"] = new JsonArray("token"),
             ["command"] = new JsonArray("cmd"),
+            ["cwd"] = Environment.CurrentDirectory,
             ["operation_id"] = "op-exit",
         }));
         var response = Lines(output).Single();
         var text = JsonNode.Parse(response["result"]!["content"]![0]!["text"]!.GetValue<string>())!.AsObject();
         Assert.Equal(7, text["exited"]!["_0"]!.GetValue<int>());
         Assert.Contains("Target exited with code 7", response["result"]!["content"]![1]!["text"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("relative")]
+    public void RunRejectsAMissingOrRelativeCwd(string? cwd)
+    {
+        using var broker = new BrokerHarness(TestHandlers.Exited(0));
+        var arguments = new JsonObject
+        {
+            ["credentials"] = new JsonArray("token"),
+            ["command"] = new JsonArray("cmd"),
+            ["operation_id"] = "op-no-cwd",
+        };
+        if (cwd is not null) arguments["cwd"] = cwd;
+        var output = RunMcp(broker, ToolCall(1, "run", arguments));
+        var response = Lines(output).Single();
+        Assert.Equal(-32602, response["error"]!["code"]!.GetValue<int>());
+        Assert.Contains("cwd", response["error"]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -272,6 +293,7 @@ public sealed class McpServerTests
         {
             ["credentials"] = new JsonArray("token"),
             ["command"] = new JsonArray("cmd"),
+            ["cwd"] = Environment.CurrentDirectory,
             ["operation_id"] = "op-unknown",
         }));
         var response = Lines(output).Single();
