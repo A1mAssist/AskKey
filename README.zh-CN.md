@@ -14,7 +14,7 @@
 
 请旨不会把库里的明文交给 Agent。获批的目标进程会收到值，并且和你运行的任何进程一样，可以复制或转发它。
 
-支持 Windows 10 2004 及以上、Windows 11，x64。MIT 协议。构建未签名，SmartScreen 会提示。
+支持 Windows 10 2004 及以上、Windows 11，x64。AGPL-3.0 协议。构建未签名，SmartScreen 会提示。
 
 ## 安装
 
@@ -107,4 +107,4 @@ Agent 只被部分信任：它可以以你的 Windows 用户身份运行命令�
 
 ## 许可证
 
-MIT。见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+AGPL-3.0。见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。继承自 Lokalite 和 macOS 版 Ask Key 的部分仍按 MIT 协议提供，见 [LICENSE-MIT](LICENSE-MIT)。

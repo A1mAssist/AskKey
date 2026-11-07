@@ -14,7 +14,7 @@ Ask Key keeps credentials encrypted on your PC. Agents discover them by name and
 
 Ask Key never hands stored plaintext back to the Agent. The approved process receives the value and can, like any process you run, copy or forward it.
 
-Windows 10 2004 or later, or Windows 11, x64. MIT licensed. The build is unsigned, so SmartScreen will warn.
+Windows 10 2004 or later, or Windows 11, x64. AGPL-3.0 licensed. The build is unsigned, so SmartScreen will warn.
 
 ## Install
 
@@ -107,4 +107,4 @@ Build, test, packaging and release steps live in [docs/development.md](docs/deve
 
 ## License
 
-MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+AGPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Portions derived from Lokalite and Ask Key for macOS remain available under the MIT License; see [LICENSE-MIT](LICENSE-MIT).
