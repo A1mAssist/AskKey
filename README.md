@@ -107,4 +107,4 @@ Build, test, packaging and release steps live in [docs/development.md](docs/deve
 
 ## License
 
-AGPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Portions derived from Lokalite and Ask Key for macOS remain available under the MIT License; see [LICENSE-MIT](LICENSE-MIT).
+AGPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

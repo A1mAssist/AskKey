@@ -29,7 +29,6 @@
     <Content Include="Assets\AskKey.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\..\LICENSE-MIT" Link="LICENSE-MIT" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\NOTICE" Link="NOTICE" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

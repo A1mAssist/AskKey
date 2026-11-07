@@ -107,4 +107,4 @@ Agent 只被部分信任：它可以以你的 Windows 用户身份运行命令�
 
 ## 许可证
 
-AGPL-3.0。见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。继承自 Lokalite 和 macOS 版 Ask Key 的部分仍按 MIT 协议提供，见 [LICENSE-MIT](LICENSE-MIT)。
+AGPL-3.0。见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
