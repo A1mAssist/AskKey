@@ -112,9 +112,17 @@ public sealed class BrokerRuntimeChannel : IDisposable
             await _connectedSignal.Task.ConfigureAwait(false);
             return;
         }
-        var waits = _servers.Select(server => server.WaitForConnectionAsync(cancellationToken)).ToArray();
-        await Task.WhenAll(waits).ConfigureAwait(false);
-        _connectedSignal.TrySetResult(true);
+        try
+        {
+            var waits = _servers.Select(server => server.WaitForConnectionAsync(cancellationToken)).ToArray();
+            await Task.WhenAll(waits).ConfigureAwait(false);
+            _connectedSignal.TrySetResult(true);
+        }
+        catch
+        {
+            _connectedSignal.TrySetResult(false);
+            throw;
+        }
     }
 
     /// <summary>Broker side: connects to the four caller-created pipes.</summary>

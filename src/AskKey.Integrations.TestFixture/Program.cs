@@ -94,7 +94,7 @@ static int Helper(string[] arguments)
             result = new
             {
                 protocolVersion,
-                serverInfo = new { name = "askkey", version = "1.0.3" },
+                serverInfo = new { name = "askkey", version = AskKey.Integrations.AskKeyVersion.Current },
             },
         });
         var tools = JsonSerializer.Serialize(new

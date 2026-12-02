@@ -2,6 +2,14 @@ namespace AskKey.Broker.Approval;
 
 public sealed partial class BrokerApprovalStateMachine
 {
+    /// <summary>Includes approved tickets still awaiting consumption, not just visible prompts.</summary>
+    public bool HasUnfinishedRequests => Mutate(() =>
+    {
+        ExpireUnconsumedLocked(_clock());
+        return _entriesByOperationId.Values.Any(entry => entry.Committing
+            || entry.State is BrokerRequestState.Pending or BrokerRequestState.Approved);
+    });
+
     public BrokerApprovalTicket Submit(
         BrokerApprovalOperationRequest request,
         BrokerCredentialDeadline trustedCredentialDeadline,
@@ -78,7 +86,7 @@ public sealed partial class BrokerApprovalStateMachine
             if (request.Operation == BrokerApprovalOperation.Read
                 && _timedAllowances.TryGetValue(request.CredentialId, out var allowanceDeadline))
             {
-                allowanceEnd = allowanceDeadline;
+                allowanceEnd = allowanceDeadline.ExpiresAt;
             }
             var state = allowanceEnd is not null ? BrokerRequestState.Approved : BrokerRequestState.Pending;
             MakeRetentionRoom();

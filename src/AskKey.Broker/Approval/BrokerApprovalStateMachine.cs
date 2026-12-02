@@ -55,7 +55,13 @@ public sealed partial class BrokerApprovalStateMachine : IDisposable
     private bool _readAuthenticationEnabled;
     private readonly Dictionary<string, Entry> _entriesByOperationId = new(StringComparer.Ordinal);
     private readonly List<string> _operationOrder = new();
-    private readonly Dictionary<string, DateTimeOffset> _timedAllowances = new(StringComparer.Ordinal);
+    private sealed class TimedAllowance(DateTimeOffset expiresAt, string? group = null)
+    {
+        public DateTimeOffset ExpiresAt { get; } = expiresAt;
+        public string? Group { get; } = group;
+    }
+    private readonly Dictionary<string, TimedAllowance> _timedAllowances = new(StringComparer.Ordinal);
+    private ulong _allowanceRevocationVersion;
     // Active leases are independent of the bounded, evictable ticket history.
     private readonly Dictionary<Guid, RuntimeAuthorization> _runtimeAuthorizations = new();
     private int _reportedPendingCount;

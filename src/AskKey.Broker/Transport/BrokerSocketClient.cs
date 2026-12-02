@@ -88,11 +88,25 @@ public sealed class BrokerSocketClient
         }
         // The caller owns the four pipe servers; accept the Broker connects now that
         // the request frame is on the wire. Accepting does not block the response read.
-        channel.ConnectCallerAsync().GetAwaiter().GetResult();
+        using var connectionStop = new CancellationTokenSource();
+        var connecting = channel.ConnectCallerAsync(connectionStop.Token);
         // runtime.run has no one-second request deadline: the Broker answers only
         // once the child exits. A closed pipe is an unknown outcome, never a retry.
-        var frame = BrokerFraming.ReadFrameAsync(pipe, BrokerLimits.MaximumResponseBytes, deadline: null)
-            .GetAwaiter().GetResult();
+        BrokerFrameRead frame;
+        try
+        {
+            var responseTask = BrokerFraming.ReadFrameAsync(pipe, BrokerLimits.MaximumResponseBytes, deadline: null);
+            if (Task.WhenAny(connecting, responseTask).GetAwaiter().GetResult() == connecting)
+                connecting.GetAwaiter().GetResult();
+            frame = responseTask.GetAwaiter().GetResult();
+        }
+        finally
+        {
+            // Rejection/EOF can arrive before any channel connects (for example, at capacity).
+            connectionStop.Cancel();
+            try { connecting.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { }
+        }
         if (frame.Result != BrokerFrameRead.Kind.Success)
         {
             if (frame.Result == BrokerFrameRead.Kind.Failure && frame.Failure == BrokerFrameFailure.TooLarge)

@@ -210,6 +210,7 @@ public sealed class BrokerTextRuntime
     /// </summary>
     internal static string? ResolveInherited(string name, IReadOnlyDictionary<string, string> environment)
     {
+        environment = BrokerTextRunRequest.FilteredInheritedEnvironment(environment);
         if (Path.IsPathFullyQualified(name)) return File.Exists(name) ? Path.GetFullPath(name) : null;
         var file = Path.GetFileName(name.Trim());
         if (file.Length == 0) return null;
@@ -330,12 +331,12 @@ public sealed class BrokerTextRuntime
             if (resolution.ResolvedRequestCount != request.CredentialNames.Count
                 || !credentials.All(credential => ValidEnvironmentName(credential.EnvironmentVariable))
                 || credentials.Select(credential => credential.EnvironmentVariable)
-                    .Distinct(StringComparer.Ordinal).Count() != credentials.Count)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Count() != credentials.Count)
             {
                 throw new BrokerTextRuntimeException(BrokerTextRuntimeError.InvalidCredentialMapping);
             }
 
-            var environment = new Dictionary<string, string>(StringComparer.Ordinal);
+            var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (key, value) in BrokerTextRunRequest.FilteredInheritedEnvironment(request.InheritedEnvironment))
             {
                 environment[key] = value;
@@ -351,7 +352,7 @@ public sealed class BrokerTextRuntime
             var spawn = () =>
             {
                 cancellation.Check();
-                process = Spawn(request, environment, channel);
+                process = Spawn(request, environment);
                 return process;
             };
             if (lease is not null)
@@ -366,6 +367,13 @@ public sealed class BrokerTextRuntime
             lease?.Finish();
             if (process is null) return BrokerTextRunResult.OutcomeUnknown;
 
+            using var runningProcess = process;
+            using var ioStop = new CancellationTokenSource();
+            cancellation.OnCancel(ioStop.Cancel);
+            var input = BridgeAsync(channel.Stdin, process.StandardInput.BaseStream, closeDestination: true, ioStop.Token);
+            var output = Task.WhenAll(
+                BridgeAsync(process.StandardOutput.BaseStream, channel.Stdout, closeDestination: false, ioStop.Token),
+                BridgeAsync(process.StandardError.BaseStream, channel.Stderr, closeDestination: false, ioStop.Token));
             using var controlStop = new CancellationTokenSource();
             var control = Task.Run(() => PumpControl(channel.Control, process, cancellation, controlStop.Token));
             try
@@ -381,11 +389,16 @@ public sealed class BrokerTextRuntime
                 }
                 var exitCode = WaitForExit(process, cancellation);
                 if (exitCode is null) return BrokerTextRunResult.OutcomeUnknown;
+                // A process can exit while its final output is still crossing a slow pipe.
+                output.GetAwaiter().GetResult();
                 return BrokerTextRunResult.Exited(exitCode.Value);
             }
             finally
             {
                 controlStop.Cancel();
+                ioStop.Cancel();
+                input.GetAwaiter().GetResult();
+                output.GetAwaiter().GetResult();
                 try { control.Wait(TimeSpan.FromSeconds(1)); } catch (AggregateException) { }
             }
         }
@@ -481,8 +494,7 @@ public sealed class BrokerTextRuntime
 
     private System.Diagnostics.Process Spawn(
         BrokerTextRunRequest request,
-        IReadOnlyDictionary<string, string> environment,
-        BrokerRuntimeChannel channel)
+        IReadOnlyDictionary<string, string> environment)
     {
         var startInfo = new System.Diagnostics.ProcessStartInfo
         {
@@ -513,29 +525,25 @@ public sealed class BrokerTextRuntime
             throw new BrokerTextRuntimeException(BrokerTextRuntimeError.SpawnFailed);
         }
 
-        // stdio is inherited by redirection inside the helper, replacing the four
-        // SCM_RIGHTS descriptors with the four named pipes of the runtime channel.
-        _ = BridgeAsync(channel.Stdin, process.StandardInput.BaseStream, closeDestination: true);
-        _ = BridgeAsync(process.StandardOutput.BaseStream, channel.Stdout, closeDestination: false);
-        _ = BridgeAsync(process.StandardError.BaseStream, channel.Stderr, closeDestination: false);
         return process;
     }
 
-    private static async Task BridgeAsync(Stream source, Stream destination, bool closeDestination)
+    private static async Task BridgeAsync(Stream source, Stream destination, bool closeDestination, CancellationToken cancellation)
     {
         var buffer = new byte[16 * 1024];
         try
         {
             while (true)
             {
-                var count = await source.ReadAsync(buffer).ConfigureAwait(false);
+                var count = await source.ReadAsync(buffer, cancellation).ConfigureAwait(false);
                 if (count <= 0) break;
-                await destination.WriteAsync(buffer.AsMemory(0, count)).ConfigureAwait(false);
-                await destination.FlushAsync().ConfigureAwait(false);
+                await destination.WriteAsync(buffer.AsMemory(0, count), cancellation).ConfigureAwait(false);
+                await destination.FlushAsync(cancellation).ConfigureAwait(false);
             }
         }
         catch (IOException) { }
         catch (ObjectDisposedException) { }
+        catch (OperationCanceledException) { }
         finally
         {
             if (closeDestination)

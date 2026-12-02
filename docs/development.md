@@ -96,10 +96,16 @@ dotnet run --project .\src\AskKey.Build -- publish --certificate-thumbprint <thu
 The version comes from `src\AskKey.Integrations\AskKeyVersion.cs`; `Directory.Build.props`
 does not carry the shipping version.
 
-The tool runs the tests, builds the self-contained x64 payload, verifies `AskKey.exe` and
-`Helpers\askkey.exe`, trims satellite resources to `zh-CN`, signs when requested, runs
+The tool runs the tests, publishes the host and helper with `dotnet publish -r win-x64
+--self-contained true`, verifies that both carry their .NET runtime, includes the compiled
+XAML files, keeps English and `zh-CN` resources, signs when requested, runs
 `vpk pack`, publishes the Guard service, builds the Guard MSI, and finally produces
 `AskKeySetup-<version>.exe` containing both the app and Guard.
+
+`WindowsAppSDKSelfContained` alone only bundles Windows App SDK; it does not bundle .NET.
+Do not substitute ordinary build output for the publish payload. The WinUI project's
+`IncludeCompiledXamlInPublish` target includes the generated XBF files, while
+`CopyHelperToPublish` supplies the self-contained helper used by the embedded integrity manifest.
 
 `--skip-tests` exists for re-running packaging after a green run; do not use it to skip a
 red one.

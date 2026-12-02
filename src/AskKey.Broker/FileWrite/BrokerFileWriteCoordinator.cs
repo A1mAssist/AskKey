@@ -21,6 +21,7 @@ public sealed class BrokerFileWriteCoordinator : IDisposable
     {
         public required string OperationId { get; init; }
         public required bool ComponentOnly { get; init; }
+        public bool ComponentResolved { get; set; }
         public required string CredentialId { get; init; }
         public required string TargetId { get; init; }
         public required BrokerApprovalOperation Operation { get; init; }
@@ -59,6 +60,14 @@ public sealed class BrokerFileWriteCoordinator : IDisposable
     private readonly Dictionary<string, CompletedUpload> _completedUploads = new(StringComparer.Ordinal);
     private readonly List<string> _completedUploadOrder = new();
     private bool _disposed;
+
+    public bool HasPendingUploads => WithLock(() =>
+    {
+        var now = _clock();
+        // After handoff, the request/approval owns the remaining work, not its retained staging bytes.
+        return _sessions.Values.Any(session => session.ExpiresAt > now
+            && session.Approval is null && !session.ComponentResolved);
+    });
 
     public BrokerFileWriteCoordinator(
         string stagingDirectory,
@@ -362,6 +371,7 @@ public sealed class BrokerFileWriteCoordinator : IDisposable
             {
                 throw new BrokerFileWriteException(BrokerFileWriteError.DigestMismatch);
             }
+            session.ComponentResolved = true;
             return new BrokerFrozenComponentFile(session.OriginalFilename, bytes, digest);
         });
     }

@@ -406,7 +406,9 @@ public sealed partial class Vault : IDisposable
         => reason is CredentialManagementCopy.RevealReason
             or CredentialManagementCopy.FrozenWriteRevealReason
             or CredentialManagementCopy.AgentWriteApprovalReason
-            or CredentialManagementCopy.AllowPermissionReason;
+            or CredentialManagementCopy.AllowPermissionReason
+            or CredentialManagementCopy.ExportBackupReason
+            or CredentialManagementCopy.ImportBackupReason;
 
     /// <summary>True when this edit grants Allow to a credential that does not already have it.</summary>
     private static bool GrantsAllowed(CredentialRecord? existing, CredentialPermission permission)

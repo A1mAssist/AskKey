@@ -57,6 +57,7 @@ public sealed partial class Vault
         PersistPolicy(policy, key);
 
         ApprovalRequests.SetReadAuthenticationEnabled(policy.ReadApprovalAuthenticationEnabled);
+        if (!policy.TimedAllowanceEnabled) ApprovalRequests.RevokeAllTimedAllowances();
         UpdateDefaultTimedAllowanceMinutes(policy.DefaultTimedAllowanceMinutes);
         SetManagementSessionIdleLimit(TimeSpan.FromSeconds(policy.SessionTimeoutSeconds));
     }

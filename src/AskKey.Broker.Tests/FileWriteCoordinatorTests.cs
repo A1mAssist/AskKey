@@ -9,6 +9,36 @@ namespace AskKey.Broker.Tests;
 public sealed class FileWriteCoordinatorStagingTests
 {
     [Fact]
+    public void PendingUploadsKeepUpdatesWaitingUntilHandoffCancellationOrExpiry()
+    {
+        var clock = new LockedClock(DateTimeOffset.UtcNow);
+        using var harness = new FileWriteHarness(uploadTtl: TimeSpan.FromSeconds(1), clock: () => clock.Now);
+        Assert.False(harness.Coordinator.HasPendingUploads);
+        var cancelled = harness.Begin("cancelled", 1);
+        Assert.True(harness.Coordinator.HasPendingUploads);
+        harness.Coordinator.CancelUpload(cancelled.UploadId, cancelled.Capability);
+        Assert.False(harness.Coordinator.HasPendingUploads);
+
+        _ = harness.Begin("expiring", 1);
+        clock.Set(clock.Now.AddSeconds(2));
+        Assert.False(harness.Coordinator.HasPendingUploads);
+
+        var ordinary = harness.Begin("ordinary", 0);
+        _ = harness.Coordinator.Freeze(ordinary.UploadId, ordinary.Capability);
+        Assert.False(harness.Coordinator.HasPendingUploads);
+        Assert.True(harness.Approvals.HasUnfinishedRequests);
+
+        var component = harness.Coordinator.Begin("component", "credential-id", "credential-id",
+            BrokerApprovalOperation.Modify, "key.bin", 1, componentOnly: true);
+        harness.Coordinator.Append(component.UploadId, component.Capability, 0, [42]);
+        var reference = harness.Coordinator.FreezeComponent(component.UploadId, component.Capability);
+        Assert.True(harness.Coordinator.HasPendingUploads);
+        Assert.Equal(new byte[] { 42 }, harness.Coordinator.ResolveComponent(reference, "component").Bytes);
+        Assert.False(harness.Coordinator.HasPendingUploads);
+        Assert.Equal(new byte[] { 42 }, harness.Coordinator.ResolveComponent(reference, "component").Bytes);
+    }
+
+    [Fact]
     public void StagingPathThatIsAFileIsATypedFailure()
     {
         var directory = ProtocolTestSupport.NewDirectory();

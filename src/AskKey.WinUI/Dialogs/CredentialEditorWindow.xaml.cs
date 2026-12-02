@@ -19,6 +19,7 @@ public partial class CredentialEditorWindow : Window
     private bool _secretsLoaded;
     private bool _loading;
     private bool _saved;
+    private bool _closed;
 
     public CredentialEditorWindow(AppHost host, ManagedTextCredential? existing)
     {
@@ -56,8 +57,23 @@ public partial class CredentialEditorWindow : Window
             ShowContentPanels(false);
         }
         UpdatePanelVisibility();
-        Closed += (_, _) => _completion.TrySetResult(_saved);
+        _host.ManagementSessionEnded += DismissForPrivacy;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _host.ManagementSessionEnded -= DismissForPrivacy;
+            _revealed = null;
+            if (_snapshot is not null) Array.Clear(_snapshot.Bytes);
+            _snapshot = null;
+            SetTextValue("");
+            NotesBox.Text = "";
+            foreach (var draft in _components) draft.ClearSensitiveContent();
+            _components.Clear();
+            _completion.TrySetResult(_saved);
+        };
     }
+
+    private void DismissForPrivacy() => Close();
 
     internal CredentialEditorWindow(AppHost host, CredentialTemplate template) : this(host, null)
     {
@@ -144,8 +160,10 @@ public partial class CredentialEditorWindow : Window
         if (_existing is null) return;
         try
         {
-            _revealed = _host.Vault.RevealTextCredential(_existing.Id,
+            var revealed = _host.Vault.RevealTextCredential(_existing.Id,
                 _host.AuthenticateAndBeginManagement(CredentialManagementCopy.RevealReason));
+            if (_closed) return;
+            _revealed = revealed;
             _secretsLoaded = true;
             ExistingSecretPanel.Visibility = Visibility.Collapsed;
             if (_revealed.PayloadKind == CredentialPayloadKind.Text)
@@ -189,7 +207,7 @@ public partial class CredentialEditorWindow : Window
     private async void ChooseFile_Click(object sender, RoutedEventArgs e)
     {
         var path = await FilePicker.PickAsync("Choose a file to store");
-        if (path is null) return;
+        if (_closed || path is null) return;
         try
         {
             _snapshot = FileImport.Freeze(path);
@@ -238,7 +256,7 @@ public partial class CredentialEditorWindow : Window
     private async void AddFileComponent_Click(object sender, RoutedEventArgs e)
     {
         var path = await FilePicker.PickAsync("Choose a component file");
-        if (path is null) return;
+        if (_closed || path is null) return;
         try
         {
             var snapshot = FileImport.Freeze(path);
@@ -253,7 +271,7 @@ public partial class CredentialEditorWindow : Window
     {
         if ((sender as FrameworkElement)?.Tag is not ComponentDraft draft) return;
         var path = await FilePicker.PickAsync("Choose a component file");
-        if (path is null) return;
+        if (_closed || path is null) return;
         try
         {
             var snapshot = FileImport.Freeze(path);
@@ -282,6 +300,7 @@ public partial class CredentialEditorWindow : Window
             var auth = _host.Vault.StoredCredentialCount() == 0
                 ? ManagementAuthenticator.Allow
                 : _host.AuthenticateAndBeginManagement(authorizationReason);
+            if (_closed) return;
 
             if (_existing is not null && !_secretsLoaded)
             {
@@ -405,6 +424,13 @@ public partial class CredentialEditorWindow : Window
             OnPropertyChanged(nameof(FileVisibility));
             OnPropertyChanged(nameof(FileDescription));
             OnPropertyChanged(nameof(Name));
+        }
+
+        internal void ClearSensitiveContent()
+        {
+            Value = "";
+            if (_bytes is not null) Array.Clear(_bytes);
+            _bytes = null;
         }
 
         public CredentialComponentInput? ToInput()

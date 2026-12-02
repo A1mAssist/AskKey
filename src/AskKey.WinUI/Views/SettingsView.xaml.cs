@@ -16,6 +16,7 @@ public partial class SettingsView : UserControl
         Loc.Current == AppLanguage.SimplifiedChinese ? LocalVaultEraseLanguage.SimplifiedChinese : LocalVaultEraseLanguage.English;
     private readonly AppHost _host;
     private bool _loading;
+    private CancellationTokenSource? _updateCancellation;
 
     public SettingsView(AppHost host)
     {
@@ -27,10 +28,14 @@ public partial class SettingsView : UserControl
 
     private void RefreshUpdateRow()
     {
+        if (_updateCancellation is not null) return;
         var probe = _host.Updates.State;
         var available = probe.State == UpdateState.Available;
         UpdateInstallButton.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
         CheckUpdateButton.IsEnabled = _host.Updates.IsSupported;
+        var notes = ReleaseNotes.Select(probe.ReleaseNotes ?? "", Loc.Current == AppLanguage.SimplifiedChinese);
+        ReleaseNotesText.Text = ReleaseNotes.PlainText(notes);
+        ReleaseNotesPanel.Visibility = available && notes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateStatusText.Text = probe.State switch
         {
             UpdateState.Available => Loc.F("Version {0} is available.", probe.Version),
@@ -66,9 +71,15 @@ public partial class SettingsView : UserControl
 
     private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
+        if (_updateCancellation is not null) return;
         if (!await Dialogs.ConfirmAsync(App.CurrentWindow, Loc.T("Install the update"),
                 Loc.T("Ask Key will close and reopen. Your credentials stay on this PC."),
                 destructive: false)) return;
+        using var cancellation = new CancellationTokenSource();
+        _updateCancellation = cancellation;
+        UpdateInstallButton.IsEnabled = false;
+        CheckUpdateButton.IsEnabled = false;
+        CancelUpdateButton.Visibility = Visibility.Visible;
         // Velopack reports download progress on a worker thread, so the text must be
         // marshalled onto the UI thread.
         void OnProgress(int percent) => DispatcherQueue.TryEnqueue(() =>
@@ -76,13 +87,41 @@ public partial class SettingsView : UserControl
         try
         {
             // Applies and exits this process, so nothing may follow it.
-            await _host.Updates.DownloadAndRestartAsync(OnProgress);
+            await _host.Updates.DownloadAndRestartAsync(OnProgress,
+                () => DispatcherQueue.TryEnqueue(() => UpdateStatusText.Text =
+                    Loc.T("Waiting for approvals, running requests and authentication to finish…")), cancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception error)
         {
             _host.ShowError(error.Message);
             RefreshUpdateRow();
         }
+        finally
+        {
+            _updateCancellation = null;
+            UpdateInstallButton.IsEnabled = true;
+            CancelUpdateButton.Visibility = Visibility.Collapsed;
+            RefreshUpdateRow();
+        }
+    }
+
+    private void CancelUpdate_Click(object sender, RoutedEventArgs e) => _updateCancellation?.Cancel();
+
+    private async void ExportBackup_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var button in BackupButtons.Children.OfType<Button>()) button.IsEnabled = false;
+        try { await BackupWorkflow.ExportAsync(_host); }
+        finally { foreach (var button in BackupButtons.Children.OfType<Button>()) button.IsEnabled = true; }
+    }
+
+    private async void ImportBackup_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var button in BackupButtons.Children.OfType<Button>()) button.IsEnabled = false;
+        try { await BackupWorkflow.ImportAsync(_host); }
+        finally { foreach (var button in BackupButtons.Children.OfType<Button>()) button.IsEnabled = true; }
     }
 
     public void Refresh()
@@ -197,21 +236,32 @@ public partial class SettingsView : UserControl
         var enabled = option.Minutes > 0;
         _host.Preferences.TimedAllowanceEnabled = enabled;
         if (enabled) _host.Preferences.DefaultTimedAllowanceMinutes = option.Minutes;
-        _host.Preferences.SaveSecuritySettings(_host, "Manage timed allowances");
+        SaveSecuritySettings("Manage timed allowances");
+    }
+
+    private void SaveSecuritySettings(string reason)
+    {
+        try { _host.Preferences.SaveSecuritySettings(_host, reason); }
+        catch (Exception error) { _host.ShowError(error.Message); }
+        finally
+        {
+            _host.Preferences.AdoptSecurityPolicy(_host.Vault.EffectivePolicy);
+            Refresh();
+        }
     }
 
     private void AllowanceLock_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         _host.Preferences.EndTimedAllowancesOnLock = AllowanceLockToggle.IsChecked == true;
-        _host.Preferences.SaveSecuritySettings(_host, "Manage timed allowance lock behavior");
+        SaveSecuritySettings("Manage timed allowance lock behavior");
     }
 
     private void UnlockDuration_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || UnlockDurationCombo.SelectedItem is not UnlockDurationOption option) return;
         _host.Preferences.SessionTimeoutSeconds = option.Minutes * 60;
-        _host.Preferences.SaveSecuritySettings(_host, "Manage the management session window");
+        SaveSecuritySettings("Manage the management session window");
     }
 
     private void Appearance_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -337,7 +387,7 @@ public partial class SettingsView : UserControl
             }
         }
         _host.Preferences.ReadApprovalAuthenticationEnabled = enabled;
-        _host.Preferences.SaveSecuritySettings(_host, "Manage read approval authentication");
+        SaveSecuritySettings("Manage read approval authentication");
     }
 
     private void OpenAccessRecords_Click(object sender, RoutedEventArgs e)

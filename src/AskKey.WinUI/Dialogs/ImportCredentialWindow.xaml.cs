@@ -23,6 +23,7 @@ public partial class ImportCredentialWindow : Window
     private bool _loading = true;
     private bool _sourceLoaded;
     private bool _saved;
+    private bool _closed;
 
     public ImportCredentialWindow(AppHost host, string sourcePath, string? group, IReadOnlyList<ManagedTextCredential> existing)
     {
@@ -46,8 +47,18 @@ public partial class ImportCredentialWindow : Window
         finally { _loading = false; }
         UpdateConflict();
         if (Content is FrameworkElement root) root.Loaded += (_, _) => NameBox.Focus(FocusState.Programmatic);
-        Closed += (_, _) => _completion.TrySetResult(_saved);
+        _host.ManagementSessionEnded += DismissForPrivacy;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _host.ManagementSessionEnded -= DismissForPrivacy;
+            foreach (var row in _rows) row.ClearSensitiveContent();
+            _rows.Clear();
+            _completion.TrySetResult(_saved);
+        };
     }
+
+    private void DismissForPrivacy() => Close();
 
     public Task<bool> ShowAsync()
         => WindowHelpers.ShowDialogAsync(this, App.CurrentWindow, _completion.Task);
@@ -206,6 +217,7 @@ public partial class ImportCredentialWindow : Window
             var auth = _host.Vault.StoredCredentialCount() == 0
                 ? ManagementAuthenticator.Allow
                 : _host.AuthenticateAndBeginManagement(authorizationReason);
+            if (_closed) return;
             if (_conflict is not null) _host.Vault.ReplaceImportedBundleCredential(_conflict.Id, components, auth);
             else
             {
@@ -248,8 +260,8 @@ public partial class ImportCredentialWindow : Window
     {
         private string _name;
         private string _mapping;
-        private readonly string _textValue;
-        private readonly FileImport.FrozenFile? _file;
+        private string _textValue;
+        private FileImport.FrozenFile? _file;
         private bool _revealed;
 
         private ImportRow(string name, string mapping, string textValue, FileImport.FrozenFile? file)
@@ -262,6 +274,14 @@ public partial class ImportCredentialWindow : Window
 
         public static ImportRow Text(string name, string value, string mapping) => new(name, mapping, value, null);
         public static ImportRow File(FileImport.FrozenFile file) => new("FILE", "FILE", "", file);
+
+        internal void ClearSensitiveContent()
+        {
+            _textValue = "";
+            if (_file is not null) Array.Clear(_file.Bytes);
+            _file = null;
+            Revealed = false;
+        }
 
         public string Name { get => _name; set { _name = value; OnPropertyChanged(); } }
         public string Mapping { get => _mapping; set { _mapping = value; OnPropertyChanged(); } }

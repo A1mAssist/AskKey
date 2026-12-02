@@ -13,6 +13,8 @@ public sealed class AppUpdateServiceTests
         public int Checks;
         public int Downloads;
         public bool Applied;
+        public Func<Task>? DownloadWork;
+        public Action? Applying;
 
         public async Task<UpdateProbe> CheckAsync()
         {
@@ -22,15 +24,17 @@ public sealed class AppUpdateServiceTests
             return Probe;
         }
 
-        public async Task DownloadAsync(Action<int> progress)
+        public async Task DownloadAsync(Action<int> progress, CancellationToken cancellation)
         {
             Interlocked.Increment(ref Downloads);
             await Task.Yield();
             if (DownloadFailure) throw new IOException("connection lost");
+            if (DownloadWork is not null) await DownloadWork();
+            cancellation.ThrowIfCancellationRequested();
             progress(50);
         }
 
-        public void Apply() => Applied = true;
+        public void Apply() { Applying?.Invoke(); Applied = true; }
     }
 
     [Fact]
@@ -111,6 +115,59 @@ public sealed class AppUpdateServiceTests
         await Assert.ThrowsAsync<IOException>(() => service.DownloadAndRestartAsync(_ => { }));
 
         // The claim is temporary: losing the network must not hide a real update.
+        Assert.Equal(UpdateState.Available, service.State.State);
+    }
+
+    [Fact]
+    public async Task WorkArrivingDuringDownloadDelaysInstallAndInstallRefusesNewWork()
+    {
+        var activity = new UpdateActivity();
+        IDisposable? running = null;
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var feed = new FakeFeed
+        {
+            Probe = new(UpdateState.Available, "9.9.9"),
+            DownloadWork = () => { running = activity.Enter(); return Task.CompletedTask; },
+            Applying = () => Assert.Null(activity.TryEnter()),
+        };
+        using var service = new AppUpdateService(feed, activity);
+        await service.CheckAsync();
+        var install = service.DownloadAndRestartAsync(_ => { }, () => waiting.SetResult());
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(feed.Applied);
+        running!.Dispose();
+        await install.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(feed.Applied);
+    }
+
+    [Fact]
+    public async Task CancelWhileApprovalPendingRestoresUpdateAndDoesNotStopWork()
+    {
+        var activity = new UpdateActivity();
+        var feed = new FakeFeed { Probe = new(UpdateState.Available, "9.9.9") };
+        using var service = new AppUpdateService(feed, activity, () => true);
+        using var cancellation = new CancellationTokenSource();
+        await service.CheckAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.DownloadAndRestartAsync(
+            _ => { }, cancellation.Cancel, cancellation.Token));
+        Assert.False(feed.Applied);
+        Assert.Equal(UpdateState.Available, service.State.State);
+        using var next = activity.Enter();
+    }
+
+    [Fact]
+    public async Task ApplyFailureReopensTheActivityGate()
+    {
+        var activity = new UpdateActivity();
+        var feed = new FakeFeed
+        {
+            Probe = new(UpdateState.Available, "9.9.9"),
+            Applying = () => throw new IOException("apply failed"),
+        };
+        using var service = new AppUpdateService(feed, activity);
+        await service.CheckAsync();
+        await Assert.ThrowsAsync<IOException>(() => service.DownloadAndRestartAsync(_ => { }));
+        using var next = activity.Enter();
         Assert.Equal(UpdateState.Available, service.State.State);
     }
 }

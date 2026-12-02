@@ -13,7 +13,13 @@ public sealed class ManagementPrompt
 
     internal ManagementPrompt(Func<string, bool> confirm) => _confirm = confirm;
 
-    public bool Confirm(string reason) => _confirm(reason);
+    internal Func<IDisposable>? EnterActivity { get; set; }
+
+    public bool Confirm(string reason)
+    {
+        using var activity = EnterActivity?.Invoke();
+        return _confirm(reason);
+    }
 
     private static bool ConfirmWithWindows(string reason)
     {

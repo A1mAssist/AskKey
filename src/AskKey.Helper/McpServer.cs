@@ -11,23 +11,15 @@ internal static class McpServer
 {
     public static void Run()
     {
-        BrokerSocketClient client;
-        try
-        {
-            client = BrokerSocketClient.FromConfiguration();
-        }
-        catch (BrokerSocketException)
-        {
-            // MCP initialize/tools/list remain available while the App starts.
-            // Tool calls then report broker_unavailable through the normal path.
-            client = new BrokerSocketClient(BrokerPipeName.Create());
-        }
         using var input = Console.OpenStandardInput();
         using var output = Console.OpenStandardOutput();
-        Run(input, output, client);
+        Run(input, output, BrokerSocketClient.FromConfiguration);
     }
 
     internal static void Run(Stream input, Stream output, BrokerSocketClient client)
+        => Run(input, output, () => client);
+
+    internal static void Run(Stream input, Stream output, Func<BrokerSocketClient> resolveClient)
     {
         var discoveryGuard = new CredentialDiscoveryGuard();
         while (true)
@@ -113,7 +105,7 @@ internal static class McpServer
                     var arguments = parameters?["arguments"] as JsonObject ?? new JsonObject();
                     try
                     {
-                        response = McpTools.Call(id, name, arguments, client, discoveryGuard);
+                        response = McpTools.Call(id, name, arguments, resolveClient(), discoveryGuard);
                     }
                     catch (Exception error)
                     {

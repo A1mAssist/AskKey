@@ -45,6 +45,17 @@
     <InternalsVisibleTo Include="AskKeyApp.Tests" />
   </ItemGroup>
 
+  <!-- WinUI adds XBFs to build output, but the .NET publish collector does not include them. -->
+  <Target Name="IncludeCompiledXamlInPublish" BeforeTargets="ComputeResolvedFilesToPublishList"
+          DependsOnTargets="AddProcessedXamlFilesToCopyLocal">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(_ProcessedXamlFilesToCopyLocalWithTargetPath)">
+        <RelativePath>%(_ProcessedXamlFilesToCopyLocalWithTargetPath.TargetPath)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
   <Target Name="CopyHelperToOutput" AfterTargets="Build">
     <PropertyGroup>
       <HelperOutputRoot>$(MSBuildProjectDirectory)\..\AskKey.Helper\bin\$(Platform)\$(Configuration)\net10.0-windows\</HelperOutputRoot>

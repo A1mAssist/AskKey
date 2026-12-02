@@ -226,6 +226,19 @@
           </StackPanel>
         </Border>
 
+        <TextBlock local:Loc.Key="BACKUP" Style="{StaticResource SectionLabelStyle}" Margin="0,24,0,7"/>
+        <Border Style="{StaticResource CardStyle}">
+          <StackPanel Spacing="10">
+            <TextBlock local:Loc.Key="Encrypted backup" Style="{StaticResource HeadlineStyle}"/>
+            <TextBlock local:Loc.Key="Back up credentials, files, groups and the recycle bin with a separate recovery key."
+                       Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"/>
+            <StackPanel x:Name="BackupButtons" Orientation="Horizontal" Spacing="8">
+              <Button local:Loc.Key="Export backup" Style="{StaticResource SecondaryButtonStyle}" Click="ExportBackup_Click"/>
+              <Button local:Loc.Key="Restore encrypted backup" Style="{StaticResource SecondaryButtonStyle}" Click="ImportBackup_Click"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
         <TextBlock local:Loc.Key="UPDATES" Style="{StaticResource SectionLabelStyle}" Margin="0,24,0,7"/>
 
         <Border Style="{StaticResource CardStyle}" Padding="0">
@@ -268,10 +281,20 @@
                 <Button x:Name="CheckUpdateButton" local:Loc.Key="Check for updates"
 
                         Style="{StaticResource SecondaryButtonStyle}" Click="CheckUpdate_Click"/>
+                <Button x:Name="CancelUpdateButton" local:Loc.Key="Cancel" Margin="8,0,0,0"
+                        Style="{StaticResource SecondaryButtonStyle}" Visibility="Collapsed" Click="CancelUpdate_Click"/>
 
               </StackPanel>
 
             </Grid>
+
+            <StackPanel x:Name="ReleaseNotesPanel" Margin="16,0,16,16" Spacing="8" Visibility="Collapsed">
+              <TextBlock local:Loc.Key="What's new" Style="{StaticResource HeadlineStyle}"/>
+              <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="ReleaseNotesText" Style="{StaticResource SecondaryTextStyle}"
+                           TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+              </ScrollViewer>
+            </StackPanel>
 
           </StackPanel>
 

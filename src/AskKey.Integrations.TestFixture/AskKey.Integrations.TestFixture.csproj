@@ -7,4 +7,7 @@
     <AssemblyName>AskKey.Integrations.TestFixture</AssemblyName>
     <RootNamespace>AskKey.Integrations.TestFixture</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\AskKey.Integrations\AskKeyVersion.cs" Link="AskKeyVersion.cs" />
+  </ItemGroup>
 </Project>

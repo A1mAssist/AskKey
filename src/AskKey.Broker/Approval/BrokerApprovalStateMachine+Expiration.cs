@@ -30,7 +30,7 @@ public sealed partial class BrokerApprovalStateMachine
     {
         foreach (var credentialId in _timedAllowances.Keys.ToArray())
         {
-            if (_timedAllowances[credentialId] <= now) _timedAllowances.Remove(credentialId);
+            if (_timedAllowances[credentialId].ExpiresAt <= now) _timedAllowances.Remove(credentialId);
         }
     }
 
@@ -64,7 +64,7 @@ public sealed partial class BrokerApprovalStateMachine
         }
         foreach (var allowance in _timedAllowances.Values)
         {
-            if (nextExpiration is null || allowance < nextExpiration) nextExpiration = allowance;
+            if (nextExpiration is null || allowance.ExpiresAt < nextExpiration) nextExpiration = allowance.ExpiresAt;
         }
         if (nextExpiration is null)
         {

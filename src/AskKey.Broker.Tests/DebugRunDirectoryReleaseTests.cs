@@ -5,7 +5,7 @@ namespace AskKey.Broker.Tests;
 public sealed class DebugRunDirectoryReleaseTests
 {
     [Fact]
-    public void ReleaseBuildIgnoresDebugRunDirectoryAndUsesProductionPipeDirectory()
+    public void DisabledDebugOverrideUsesTheCompiledDefaultAndHonorsTheClientPipe()
     {
         var originalDebug = DebugRunDirectory.IsDebugBuild;
         var originalDebugDirectory = Environment.GetEnvironmentVariable(DebugRunDirectory.EnvironmentVariable);
@@ -25,9 +25,11 @@ public sealed class DebugRunDirectoryReleaseTests
 
             Assert.Null(DebugRunDirectory.Resolve());
             var pipeFile = BrokerConfiguration.ResolvePipeNameFile();
-            Assert.Equal(
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AskKey"),
-                Path.GetDirectoryName(pipeFile));
+            var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AskKey");
+#if DEBUG
+            expected = Path.Combine(expected, "dev");
+#endif
+            Assert.Equal(expected, Path.GetDirectoryName(pipeFile));
 
             // The adapters write this into each client config so a helper spawned by an
             // agent CLI finds the Broker; Release builds must keep honouring it.

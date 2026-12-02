@@ -15,12 +15,28 @@ public partial class CredentialsView : UserControl
     private string? _groupFilter;
     private bool _ungrouped;
     private bool _refreshing;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _allowanceTimer;
+    private List<AllowanceRow> _allowanceRows = [];
 
     public CredentialsView(AppHost host)
     {
         _host = host;
         InitializeComponent();
-        Loaded += (_, _) => Refresh();
+        _allowanceTimer = DispatcherQueue.CreateTimer();
+        _allowanceTimer.Interval = TimeSpan.FromSeconds(1);
+        _allowanceTimer.Tick += (_, _) => RefreshAllowances();
+        Loaded += (_, _) =>
+        {
+            _host.ManagementSessionEnded += OnManagementSessionEnded;
+            Refresh();
+            _allowanceTimer.Start();
+        };
+        Unloaded += (_, _) =>
+        {
+            _host.ManagementSessionEnded -= OnManagementSessionEnded;
+            _allowanceTimer.Stop();
+            ClearSensitiveContent();
+        };
     }
 
     public void SetGroupFilter(string? group, bool ungrouped)
@@ -42,6 +58,7 @@ public partial class CredentialsView : UserControl
             var selectedId = _selected?.Id;
             RefreshProtectionNotice();
             _credentials = _host.Vault.ListTextCredentials();
+            RefreshAllowances();
             _selected = selectedId is null ? null : _credentials.FirstOrDefault(item => item.Id == selectedId);
             _revealed = null;
             RefreshGroupChoices();
@@ -64,15 +81,30 @@ public partial class CredentialsView : UserControl
     {
         LockedPanel.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
         if (!locked) return;
+        ActiveAllowancesPanel.Visibility = Visibility.Collapsed;
+        ActiveAllowancesList.ItemsSource = null;
+        _allowanceRows.Clear();
         RefreshProtectionNotice();
+        _selected = null;
+        _credentials.Clear();
+        _items.Clear();
         CredentialList.ItemsSource = null;
         DetailScroll.Visibility = Visibility.Collapsed;
         NoSelection.Visibility = Visibility.Visible;
         CountText.Text = "";
-        // Never leave a revealed secret on screen after the session ends or the vault locks.
+        ClearSensitiveContent();
+    }
+
+    private void OnManagementSessionEnded() => ShowLocked();
+
+    private void ClearSensitiveContent()
+    {
         _revealed = null;
         RevealedValue.Text = "";
         RevealedValue.Visibility = Visibility.Collapsed;
+        ComponentList.ItemsSource = null;
+        NotesText.Text = "";
+        NotesPanel.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>The storage claim must match the store actually in use, so high
@@ -83,6 +115,53 @@ public partial class CredentialsView : UserControl
             : _host.Vault.IsHighSecurityEnabled
                 ? "Protected by your passphrase"
                 : "Protected by Windows DPAPI");
+
+    private void RefreshAllowances()
+    {
+        if (!_host.Vault.HasActiveManagementSession)
+        {
+            ShowLocked();
+            return;
+        }
+        var rows = _host.Vault.ApprovalRequests.ActiveTimedAllowances().Select(allowance => new AllowanceRow(
+            allowance.CredentialIds[0], allowance.Group is { } group
+                ? Loc.F("{0} · {1} credentials", group, allowance.CredentialIds.Count)
+                : _credentials.FirstOrDefault(c => c.Id == allowance.CredentialIds[0])?.Name ?? Loc.T("Credential"),
+            allowance.ExpiresAt)).ToList();
+        if (!rows.Select(r => (r.CredentialId, r.Label, r.ExpiresAt))
+            .SequenceEqual(_allowanceRows.Select(r => (r.CredentialId, r.Label, r.ExpiresAt))))
+        {
+            _allowanceRows = rows;
+            ActiveAllowancesList.ItemsSource = rows;
+        }
+        foreach (var row in _allowanceRows) row.Tick();
+        ActiveAllowancesPanel.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_selected is { } selected && _host.Vault.ApprovalRequests.TimedAllowanceDeadline(selected.Id) is null)
+            TimedAllowanceCard.Visibility = Visibility.Collapsed;
+    }
+
+    private void RevokeActiveAllowance_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        _host.Vault.ApprovalRequests.RevokeTimedAllowance(id);
+        _host.NotifyCredentialsChanged();
+    }
+
+    public sealed class AllowanceRow(string credentialId, string label, DateTimeOffset expiresAt)
+        : System.ComponentModel.INotifyPropertyChanged
+    {
+        public string CredentialId { get; } = credentialId;
+        public string Label { get; } = label;
+        public DateTimeOffset ExpiresAt { get; } = expiresAt;
+        public string Remaining { get; private set; } = "";
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        public void Tick()
+        {
+            var seconds = Math.Max(0, (int)(ExpiresAt - DateTimeOffset.UtcNow).TotalSeconds);
+            Remaining = Loc.F("{0}:{1} remaining", seconds / 60, (seconds % 60).ToString("00"));
+            PropertyChanged?.Invoke(this, new(nameof(Remaining)));
+        }
+    }
 
     private async void Unlock_Click(object sender, RoutedEventArgs e)
     {
@@ -161,6 +240,7 @@ public partial class CredentialsView : UserControl
     {
         if (_selected is null)
         {
+            ClearSensitiveContent();
             NoSelection.Visibility = Visibility.Visible;
             DetailScroll.Visibility = Visibility.Collapsed;
             return;
@@ -210,11 +290,16 @@ public partial class CredentialsView : UserControl
             ? Loc.F("Expires {0}", expiry.ToLocalTime().ToString("g", Loc.Culture))
             : Loc.T("No expiry");
 
-        var deadline = _host.Vault.ApprovalRequests.TimedAllowanceDeadline(credential.Id);
-        if (deadline is { } until && until > DateTimeOffset.UtcNow)
+        var allowance = _host.Vault.ApprovalRequests.ActiveTimedAllowances()
+            .FirstOrDefault(item => item.CredentialIds.Contains(credential.Id));
+        if (allowance is not null && allowance.ExpiresAt > DateTimeOffset.UtcNow)
         {
             TimedAllowanceCard.Visibility = Visibility.Visible;
-            TimedAllowanceText.Text = Loc.F("Timed Agent access ends {0}.", until.ToLocalTime().ToString("g", Loc.Culture));
+            var until = allowance.ExpiresAt.ToLocalTime().ToString("g", Loc.Culture);
+            TimedAllowanceText.Text = allowance.Group is { } group
+                ? Loc.F("Timed access for group {0} ends {1}.", group, until)
+                : Loc.F("Timed Agent access ends {0}.", until);
+            RevokeTimedButton.Content = Loc.T(allowance.Group is null ? "Revoke now" : "Revoke group access");
         }
         else
         {

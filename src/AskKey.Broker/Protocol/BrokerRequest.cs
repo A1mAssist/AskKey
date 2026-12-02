@@ -42,7 +42,10 @@ public sealed class BrokerTextRunRequest : IEquatable<BrokerTextRunRequest>
         Command = command;
         CredentialNames = credentialNames;
         WorkingDirectory = workingDirectory;
-        InheritedEnvironment = inheritedEnvironment ?? new Dictionary<string, string>();
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in inheritedEnvironment ?? new Dictionary<string, string>())
+            environment[pair.Key] = pair.Value;
+        InheritedEnvironment = environment;
         CallerName = SanitizeDeclaration(callerName);
         CallerPurpose = SanitizeDeclaration(callerPurpose);
     }
@@ -85,7 +88,7 @@ public sealed class BrokerTextRunRequest : IEquatable<BrokerTextRunRequest>
     public static IReadOnlyDictionary<string, string> FilteredInheritedEnvironment(
         IReadOnlyDictionary<string, string> environment)
     {
-        var filtered = new Dictionary<string, string>(StringComparer.Ordinal);
+        var filtered = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in environment)
         {
             if (InheritedEnvironmentKey(key)) filtered[key] = value;

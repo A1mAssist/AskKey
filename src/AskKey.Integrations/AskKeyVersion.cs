@@ -2,5 +2,5 @@ namespace AskKey.Integrations;
 
 public static class AskKeyVersion
 {
-    public const string Current = "1.0.4";
+    public const string Current = "1.0.5";
 }

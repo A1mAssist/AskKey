@@ -28,6 +28,7 @@ public sealed class AppHost : IDisposable
     private readonly DispatcherQueue _dispatcher;
     private readonly Preferences _preferences = new();
     private readonly ManagementPrompt _authentication = new();
+    private readonly UpdateActivity _updateActivity = new();
     private MainWindow? _mainWindow;
     private TrayHost? _tray;
     private GlobalHotkey? _hotkey;
@@ -53,6 +54,7 @@ public sealed class AppHost : IDisposable
     {
         _dispatcher = dispatcher;
         Current = this;
+        _authentication.EnterActivity = _updateActivity.Enter;
         Loc.LanguageChanged += OnLanguageChanged;
     }
 
@@ -80,6 +82,7 @@ public sealed class AppHost : IDisposable
     public event Action? BrokerStateChanged;
     public event Action? LockStateChanged;
     public event Action? SettingsChanged;
+    internal event Action? ManagementSessionEnded;
 
     public string? BrokerFailure { get; private set; }
     public string? BrokerPipeName => _broker?.PipeName;
@@ -314,6 +317,7 @@ public sealed class AppHost : IDisposable
 
     public async Task EraseLocalDataAsync(string confirmation, LocalVaultEraseLanguage language)
     {
+        using var activity = BeginActivity();
         // Erasing is irreversible and must never inherit an open management session's
         // approval, so this asks Windows Hello even while a session is valid.
         if (!_authentication.Confirm(Loc.T("Erase the local Ask Key vault"))) return;
@@ -347,6 +351,7 @@ public sealed class AppHost : IDisposable
     /// </summary>
     public async Task ForgotPassphraseAsync()
     {
+        using var activity = BeginActivity();
         // The vault is locked here, so there is no management session to inherit. Still,
         // a reset destroys data: require Windows Hello exactly like an ordinary erase.
         if (!_authentication.Confirm(Loc.T("Erase the local Ask Key vault"))) return;
@@ -454,6 +459,7 @@ public sealed class AppHost : IDisposable
 
     public async Task<(bool Ok, string? Error)> UnlockWithPassphraseAsync(string? passphrase)
     {
+        using var activity = BeginActivity();
         if (!Vault.IsLocked) return (true, null);
         try
         {
@@ -515,6 +521,7 @@ public sealed class AppHost : IDisposable
     /// <summary>Hello-unlocked path. A cancel stops; any failure falls through to the passphrase.</summary>
     private async Task<(bool Unlocked, bool Canceled)> TryGuardUnlockAsync()
     {
+        using var activity = BeginActivity();
         if (!Vault.IsGuardUnlockEnabled) return (false, false);
         try
         {
@@ -550,6 +557,7 @@ public sealed class AppHost : IDisposable
     /// <summary>High security is confirmed with the passphrase; Hello is only the optional startup factor.</summary>
     public async Task EnableHighSecurityAsync()
     {
+        using var activity = BeginActivity();
         if (Vault.IsHighSecurityEnabled) return;
         var passphrase = await Dialogs.PasswordAsync(_mainWindow, "Set a passphrase",
             "Use at least 8 characters", "Continue");
@@ -583,6 +591,7 @@ public sealed class AppHost : IDisposable
 
     public async Task ChangePassphraseAsync()
     {
+        using var activity = BeginActivity();
         if (!Vault.IsPassphraseProtected)
         {
             ShowError("Turn on high security mode first.");
@@ -634,6 +643,7 @@ public sealed class AppHost : IDisposable
 
     public async Task DisableHighSecurityAsync()
     {
+        using var activity = BeginActivity();
         if (!Vault.IsHighSecurityEnabled) return;
         var passphrase = await Dialogs.PasswordAsync(_mainWindow, "Confirm your passphrase",
             "Enter your passphrase", "Turn off");
@@ -703,6 +713,7 @@ public sealed class AppHost : IDisposable
     /// </summary>
     public async Task<(bool Ok, string? Error)> EnableGuardUnlockAsync()
     {
+        using var activity = BeginActivity();
         if (!Vault.IsHighSecurityEnabled) return (false, "Turn on high security mode first.");
         if (Vault.IsLocked) return (false, "Unlock Ask Key first.");
         if (!await HelloKeyManager.IsSupportedAsync())
@@ -764,6 +775,7 @@ public sealed class AppHost : IDisposable
     /// <summary>Removes the guard copy; the passphrase copy stays.</summary>
     public async Task DisableGuardUnlockAsync()
     {
+        using var activity = BeginActivity();
         await TryUnenrollGuardAsync();
         Vault.DisableGuardUnlock();
         SettingsChanged?.Invoke();
@@ -862,7 +874,12 @@ public sealed class AppHost : IDisposable
 
     public void ShowError(string message) => Dialogs.ShowError(message);
 
-    public AppUpdateService Updates => _updates ??= new AppUpdateService();
+    internal IDisposable BeginActivity() => _updateActivity.Enter();
+
+    public AppUpdateService Updates => _updates ??= new AppUpdateService(
+        VelopackUpdateFeed.TryCreate(), _updateActivity,
+        () => Vault.ApprovalRequests.HasUnfinishedRequests || IsUnlockInProgress
+            || _fileWrites?.HasPendingUploads == true);
 
     /// <summary>A published update is worth a tray balloon; a failed check is not worth
     /// an interruption. The manual button checks whether or not auto-check is on.</summary>
@@ -943,13 +960,16 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    public void Decide(BrokerPendingApproval pending, BrokerApprovalDecision decision)
+    public void Decide(BrokerPendingApproval pending, BrokerApprovalDecision decision, GroupAllowanceProposal? group = null)
     {
         _ = Task.Run(() =>
         {
             try
             {
-                Vault.ApprovalRequests.Decide(pending.RequestId, pending.Capability, decision);
+                using var activity = BeginActivity();
+                if (group is not null)
+                    Vault.ApproveGroupAllowance(pending, group, decision.Duration!.Value);
+                else Vault.ApprovalRequests.Decide(pending.RequestId, pending.Capability, decision);
                 if (decision.Kind != BrokerApprovalDecisionKind.Deny
                     && FileWriteSummary(pending.RequestId) is { } summary)
                 {
@@ -1056,25 +1076,31 @@ public sealed class AppHost : IDisposable
 
     private void ApplyPowerSuspend()
     {
+        EndManagementSessionForPrivacy();
         if (Vault.EffectivePolicy.EndTimedAllowancesOnLock)
             Vault.RevokeTimedAllowances();
+    }
+
+    internal void EndManagementSessionForPrivacy()
+    {
+        Vault.EndManagementSession();
+        ManagementSessionEnded?.Invoke();
+        _activeApproval?.DismissForPrivacy();
     }
 
     private void ApplySessionSwitch(SessionSwitchReason reason)
     {
         if (SessionPrivacyPolicy.HidesDetailedApprovals(reason))
         {
-            var changed = !_sessionLocked;
             _sessionLocked = true;
             // The management window is user-presence bound; a screen lock or
             // disconnect ends it even though the vault key stays resident for the
             // Broker. The next management action must confirm again.
-            Vault.EndManagementSession();
+            EndManagementSessionForPrivacy();
             // The vault stays unlocked for the Broker; this only takes back the read
             // allowances the user chose to end at lock.
             if (Vault.EffectivePolicy.EndTimedAllowancesOnLock)
                 Vault.RevokeTimedAllowances();
-            if (changed) _activeApproval?.DismissForPrivacy();
             RefreshPendingCount();
             return;
         }
@@ -1191,7 +1217,9 @@ public sealed class AppHost : IDisposable
                 return MapProvider(() => Vault.CommitAgentTextWrite(request, requestId, capability));
             },
             cancelTextWrite: (operationId, requestId, capability) =>
-                MapProvider(() => Vault.CancelAgentTextWrite(operationId, requestId, capability)));
+                MapProvider(() => Vault.CancelAgentTextWrite(operationId, requestId, capability)),
+            enterActivity: () => _updateActivity.TryEnter()
+                ?? throw new BrokerProviderException(BrokerProviderError.ResourceExhausted));
 
         var pipeName = "askkey-" + Guid.NewGuid().ToString("N");
         _broker = new BrokerSocketServer(pipeName, runtimeDirectory, handler, _ => { });

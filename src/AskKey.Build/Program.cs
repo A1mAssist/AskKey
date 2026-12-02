@@ -116,23 +116,14 @@ internal static partial class BuildTool
             Run("dotnet", ["test", solution, "-c", "Release", "--nologo", "-v", "q"], root);
 
         var unsigned = string.IsNullOrWhiteSpace(certificate);
-        var buildArgs = new List<string>
+        var publishArgs = new List<string>
         {
-            "build", project, "-c", "Release", "-p:Platform=x64", $"-p:Version={version}", "--nologo", "-v", "minimal"
+            "publish", project, "-c", "Release", "-r", Runtime, "--self-contained", "true",
+            "-p:Platform=x64", $"-p:Version={version}", "-p:SatelliteResourceLanguages=en-US%3Bzh-CN",
+            "-o", publishDir, "--nologo", "-v", "minimal"
         };
-        if (unsigned) buildArgs.Add("-p:AskKeyUnsigned=true");
-        Run("dotnet", buildArgs, root);
-
-        var buildRoot = Path.Combine(root, "src", "AskKey.WinUI", "bin", "x64", "Release");
-        var buildDir = Directory.EnumerateDirectories(buildRoot)
-            .Where(directory => File.Exists(Path.Combine(directory, "AskKey.exe"))
-                && File.Exists(Path.Combine(directory, "App.xbf")))
-            .OrderByDescending(directory => File.GetLastWriteTimeUtc(Path.Combine(directory, "AskKey.exe")))
-            .FirstOrDefault()
-            ?? throw new DirectoryNotFoundException($"Build output was not found under {buildRoot}.");
-
-        Directory.CreateDirectory(publishDir);
-        CopyDirectory(buildDir, publishDir);
+        if (unsigned) publishArgs.Add("-p:AskKeyUnsigned=true");
+        Run("dotnet", publishArgs, root);
 
         // XAML satellite assemblies land under <root>\win-x64\<lang>, not directly under
         // the publish root, so a root-only sweep leaves every language but zh-CN in place.
@@ -158,14 +149,6 @@ internal static partial class BuildTool
             {
                 Directory.Delete(rid, recursive: true);
             }
-        }
-
-        // The build root also holds the RID-specific intermediate tree, so the copy above
-        // brought a second, older copy of the whole payload in. Ship only the payload root.
-        var intermediate = Path.Combine(publishDir, Runtime);
-        if (Directory.Exists(intermediate))
-        {
-            Directory.Delete(intermediate, recursive: true);
         }
 
         var strayLocales = Directory.EnumerateDirectories(publishDir, "*", SearchOption.AllDirectories)
@@ -208,6 +191,8 @@ internal static partial class BuildTool
 
         var hostPath = Path.Combine(publishDir, "AskKey.exe");
         var helperPath = Path.Combine(publishDir, "Helpers", "askkey.exe");
+        RequireSelfContained(hostPath);
+        RequireSelfContained(helperPath);
         foreach (var required in new[]
                  {
                      hostPath,
@@ -483,13 +468,17 @@ internal static partial class BuildTool
         throw new DirectoryNotFoundException("Run the build tool from inside the AskKey repository.");
     }
 
-    private static void CopyDirectory(string source, string destination)
+    private static void RequireSelfContained(string executable)
     {
-        Directory.CreateDirectory(destination);
-        foreach (var file in Directory.EnumerateFiles(source))
-            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
-        foreach (var directory in Directory.EnumerateDirectories(source))
-            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+        var directory = Path.GetDirectoryName(executable)!;
+        using var config = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(executable, ".runtimeconfig.json")));
+        var options = config.RootElement.GetProperty("runtimeOptions");
+        if (options.TryGetProperty("framework", out _) || options.TryGetProperty("frameworks", out _)
+            || !options.TryGetProperty("includedFrameworks", out _))
+            throw new InvalidOperationException($"The payload requires a system .NET runtime: {executable}");
+        foreach (var file in new[] { "hostfxr.dll", "hostpolicy.dll", "coreclr.dll" })
+            if (!File.Exists(Path.Combine(directory, file)))
+                throw new FileNotFoundException($"The self-contained payload is missing {file}: {executable}");
     }
 
     /// <summary>

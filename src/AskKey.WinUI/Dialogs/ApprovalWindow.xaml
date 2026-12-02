@@ -100,6 +100,19 @@
 
     <Border Grid.Row="5" Style="{StaticResource InsetCardStyle}" Margin="0,12,0,0" Padding="12,10">
       <StackPanel>
+        <StackPanel x:Name="GroupAllowancePanel" Visibility="Collapsed" Margin="0,0,0,12" Spacing="6">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="GroupAllowanceLabel" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <ToggleButton x:Name="GroupAllowanceToggle" Grid.Column="1" IsChecked="False" Margin="12,0,0,0"
+                          Style="{StaticResource SettingsSwitchStyle}"/>
+          </Grid>
+          <ScrollViewer MaxHeight="90" HorizontalScrollBarVisibility="Disabled">
+            <TextBlock x:Name="GroupMembersText" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"/>
+          </ScrollViewer>
+          <TextBlock local:Loc.Key="Only these credentials are included. Credentials added later still require approval."
+                     Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"/>
+        </StackPanel>
         <TextBlock local:Loc.Key="Only approve a request you understand. Values stay hidden until you authenticate to view them."
                    Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"/>
         <TextBlock local:Loc.Key="Close this window or press Esc to decide later."
@@ -111,7 +124,7 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <Button local:Loc.Key="Deny" Style="{StaticResource SecondaryButtonStyle}" Click="Deny_Click" HorizontalAlignment="Left"/>
       <StackPanel Grid.Column="1" Orientation="Horizontal">
-        <Button x:Name="TimedButton" local:Loc.Key="Allow for 30 minutes" Style="{StaticResource SecondaryButtonStyle}"
+        <Button x:Name="TimedButton" Style="{StaticResource SecondaryButtonStyle}"
                 Margin="0,0,8,0" Click="Timed_Click"/>
         <Button x:Name="AllowButton" local:Loc.Key="Allow once" Style="{StaticResource PrimaryButtonStyle}" Click="Allow_Click"/>
       </StackPanel>

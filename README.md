@@ -23,10 +23,10 @@ Download `AskKeySetup-<version>.exe` from [Releases](https://github.com/A1mAssis
 Verify the download first. Every release ships `AskKey-<version>.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.3.exe
+Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.5.exe
 ```
 
-Compare it with the matching line in `AskKey-1.0.3.sha256`. The MSI checksums are in the same file.
+Compare it with the matching line in `AskKey-1.0.5.sha256`. The MSI checksums are in the same file.
 
 To upgrade, run the newer setup over the existing install. Windows Installer replaces both packages in place and your credentials are untouched.
 
@@ -59,6 +59,9 @@ Manual setup skips the discovery hooks and the in-app connection check. Broker p
 
 - **Find keys:** agents look up names, usage notes and variable mappings without receiving values.
 - **Control access:** **Allow**, **Ask every time** or **Hidden** per credential.
+- **Allow temporarily:** choose 5, 10 or 15 minutes for one credential or the eligible members of its group. Active grants have a countdown and a revoke button above the credential list.
+- **Back up and restore:** export an encrypted `.askkeybackup` with a separate recovery key, then preview a merge that keeps existing credentials. See [backup and timed access](docs/backup-and-timed-access.md).
+- **Update when idle:** read release notes in the app's language; installation waits for pending approvals, running requests and authentication to finish. You can cancel the wait.
 - **Review writes:** creating, changing, deleting and reorganizing can require approval, bound to the exact frozen contents you were shown.
 - **Keep values local:** revealing or copying a value, and viewing frozen approval contents, need a fresh Windows Hello or PIN confirmation. Ordinary management reuses the session.
 - **Protect the approval screen:** detailed approvals are dismissed when the session locks, disconnects or logs off, then restored.
@@ -89,7 +92,7 @@ The Agent is only partly trusted: it runs commands as your Windows user, but it 
 - **Integrity:** releases are unsigned, so Windows relies on the embedded helper manifest and on keeping the install folder writable only by administrators. A signing certificate is what buys a real code-identity boundary; a signed build must sign the host and helper with the same publisher.
 - The helper must sit beside the host in an official install root; a relocated copy is refused.
 - Caller names and purposes are self-reported. An approved process can copy or forward anything it received. **Hidden** credentials stay out of the catalog, but that does not stop a command that already has a value.
-- There is no backup or recovery feature. Keep the originals elsewhere.
+- Backups require their separate recovery key. Export and import require fresh authentication; restored **Allow** permissions become **Ask**, while **Hidden** stays hidden. Losing the vault passphrase cannot unlock a backup without its recovery key.
 
 ## Uninstall
 

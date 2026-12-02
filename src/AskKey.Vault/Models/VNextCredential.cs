@@ -80,6 +80,8 @@ public static class CredentialManagementCopy
     public const string FrozenWriteRevealReason = "View the frozen file submitted for approval";
     public const string AgentWriteApprovalReason = "Approve this Agent write request";
     public const string AllowPermissionReason = "Grant this credential permanent access";
+    public const string ExportBackupReason = "Export an encrypted backup of all credentials";
+    public const string ImportBackupReason = "Import credentials from an encrypted backup";
     public const string PauseReason = "Pause Agent access";
     public const string ResumeReason = "Resume Agent access";
     public const string UsageInstructions = "Usage instructions";

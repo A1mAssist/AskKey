@@ -58,16 +58,18 @@ public sealed class Preferences
     /// already obtained Windows Hello for the parts that weaken a setting.
     /// </summary>
     public void SaveSecuritySettings(AppHost host, string reason)
+        => SaveSecuritySettings(host.Vault, host.AuthenticateAndBeginManagement(reason));
+
+    internal void SaveSecuritySettings(AskKey.Vault.Vault vault, ManagementAuthenticator authenticator)
     {
-        AdoptSecurityPolicy(host.Vault.EffectivePolicy);
-        host.Vault.SaveSecuritySettings(
-            host.AuthenticateAndBeginManagement(reason),
+        vault.SaveSecuritySettings(
+            authenticator,
             ReadApprovalAuthenticationEnabled,
             TimedAllowanceEnabled,
             EndTimedAllowancesOnLock,
             DefaultTimedAllowanceMinutes,
             SessionTimeoutSeconds);
-        AdoptSecurityPolicy(host.Vault.EffectivePolicy);
+        AdoptSecurityPolicy(vault.EffectivePolicy);
     }
 
     // Deserialization must not run the Preferences constructor: it loads this

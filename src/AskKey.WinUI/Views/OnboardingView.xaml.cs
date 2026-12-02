@@ -106,6 +106,14 @@ public partial class OnboardingView : UserControl
         _host.ShowAgentAccess();
     }
 
+    private async void ImportBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await EnsureHighSecurityAsync()) return;
+        if (!await BackupWorkflow.ImportAsync(_host)) return;
+        Finish();
+        _host.ShowCredentials();
+    }
+
     private async void Continue_Click(object sender, RoutedEventArgs e)
     {
         if (!await EnsureHighSecurityAsync()) return;

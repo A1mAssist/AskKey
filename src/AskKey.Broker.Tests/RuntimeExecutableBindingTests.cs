@@ -84,6 +84,23 @@ public sealed class RuntimeExecutableBindingTests
         => right is not null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
     [Fact]
+    public void WindowsEnvironmentNamesAreCaseInsensitiveThroughoutTheRequest()
+    {
+        var directory = ProtocolTestSupport.NewDirectory();
+        try
+        {
+            var executable = Path.Combine(directory, "mixed-case-path.exe");
+            File.WriteAllText(executable, "synthetic");
+            var environment = new Dictionary<string, string> { ["Path"] = directory, ["Pathext"] = ".EXE" };
+            Assert.True(PathsEqual(executable, BrokerTextRuntime.ResolveInherited("mixed-case-path", environment)));
+            var request = new BrokerTextRunRequest("mixed-path", ["mixed-case-path"], ["TOKEN"], inheritedEnvironment: environment);
+            Assert.Equal(directory, request.InheritedEnvironment["PATH"]);
+            Assert.Equal(directory, BrokerTextRunRequest.FilteredInheritedEnvironment(environment)["PATH"]);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
     public void AnExpiredSpawnDeadlineRefusesToLaunch()
     {
         var spawned = false;

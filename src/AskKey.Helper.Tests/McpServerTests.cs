@@ -2,12 +2,37 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AskKey.Broker.Protocol;
+using AskKey.Broker.Transport;
 using AskKey.Integrations;
 
 namespace AskKey.Helper.Tests;
 
 public sealed class McpServerTests
 {
+    [Fact]
+    public void OneMcpSessionRecoversWhenTheBrokerStartsAndWhenItRestarts()
+    {
+        using var first = new BrokerHarness(TestHandlers.Catalog(groups: ["first-broker"]));
+        using var second = new BrokerHarness(TestHandlers.Catalog(groups: ["restarted-broker"]));
+        var attempts = 0;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(
+            Line(new { jsonrpc = "2.0", id = 0, method = "initialize" }) +
+            string.Concat(Enumerable.Range(1, 3).Select(id => Line(new
+            { jsonrpc = "2.0", id, method = "tools/call", @params = new { name = "list_credentials", arguments = new { } } })))));
+        using var output = new MemoryStream();
+        McpServer.Run(input, output, () => ++attempts switch
+        {
+            1 => throw new BrokerSocketException(BrokerSocketError.NotRunning),
+            2 => first.Client,
+            _ => second.Client,
+        });
+        var lines = Lines(Encoding.UTF8.GetString(output.ToArray()));
+        Assert.Equal(3, attempts);
+        Assert.Contains("broker_unavailable", lines[1].ToJsonString());
+        Assert.Contains("first-broker", lines[2].ToJsonString());
+        Assert.Contains("restarted-broker", lines[3].ToJsonString());
+    }
+
     [Fact]
     public void InitializeToolsListAndPingHaveExpectedShapes()
     {

@@ -29,6 +29,8 @@
                   <Button local:Loc.Key="Create credential" Style="{StaticResource PrimaryButtonStyle}" Click="Create_Click"/>
                   <Button local:Loc.Key="Import file" Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="Import_Click"/>
                 </StackPanel>
+                <Button local:Loc.Key="Restore encrypted backup" Style="{StaticResource SecondaryButtonStyle}"
+                        Margin="0,8,0,0" Click="ImportBackup_Click"/>
               </StackPanel>
             </Grid>
             <Border Height="1" Background="{ThemeResource LineBrush}"/>

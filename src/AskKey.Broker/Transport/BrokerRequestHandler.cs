@@ -42,6 +42,7 @@ public sealed class BrokerRequestHandler
     private readonly TextWriteSubmissionProvider? _submitTextWrite;
     private readonly TextWriteCommitProvider? _commitTextWrite;
     private readonly TextWriteCancellationProvider? _cancelTextWrite;
+    private readonly Func<IDisposable>? _enterActivity;
 
     public BrokerRequestHandler(
         CatalogProvider catalog,
@@ -52,7 +53,8 @@ public sealed class BrokerRequestHandler
         FileWriteProvider? fileWrite = null,
         TextWriteSubmissionProvider? submitTextWrite = null,
         TextWriteCommitProvider? commitTextWrite = null,
-        TextWriteCancellationProvider? cancelTextWrite = null)
+        TextWriteCancellationProvider? cancelTextWrite = null,
+        Func<IDisposable>? enterActivity = null)
     {
         _catalog = catalog;
         _catalogGroups = catalogGroups ?? (_ => Array.Empty<string>());
@@ -63,6 +65,7 @@ public sealed class BrokerRequestHandler
         _submitTextWrite = submitTextWrite;
         _commitTextWrite = commitTextWrite;
         _cancelTextWrite = cancelTextWrite;
+        _enterActivity = enterActivity;
     }
 
     /// <summary>Validation order is the Swift order; do not reorder the guards.</summary>
@@ -87,6 +90,7 @@ public sealed class BrokerRequestHandler
 
         try
         {
+            using var activity = _enterActivity?.Invoke();
             switch (request.Method)
             {
                 case "health":

@@ -17,14 +17,14 @@ public enum UpdateState
     Unavailable,
 }
 
-public readonly record struct UpdateProbe(UpdateState State, string Version);
+public readonly record struct UpdateProbe(UpdateState State, string Version, string ReleaseNotes = "");
 
 /// <summary>Where updates come from. Separated so the check and download rules can be
 /// tested without a Velopack install or a network.</summary>
 internal interface IUpdateFeed
 {
     Task<UpdateProbe> CheckAsync();
-    Task DownloadAsync(Action<int> progress);
+    Task DownloadAsync(Action<int> progress, CancellationToken cancellation);
     void Apply();
 }
 
@@ -57,15 +57,17 @@ internal sealed class VelopackUpdateFeed : IUpdateFeed
     public async Task<UpdateProbe> CheckAsync()
     {
         _update = await _manager.CheckForUpdatesAsync();
-        return _update is null
-            ? new UpdateProbe(UpdateState.UpToDate, AskKeyVersion.Current)
-            : new UpdateProbe(UpdateState.Available, _update.TargetFullRelease.Version.ToString());
+        if (_update is null) return new UpdateProbe(UpdateState.UpToDate, AskKeyVersion.Current);
+        var version = _update.TargetFullRelease.Version.ToString();
+        var notes = _update.TargetFullRelease.NotesMarkdown;
+        return new UpdateProbe(UpdateState.Available, version,
+            string.IsNullOrWhiteSpace(notes) ? await ReleaseNotes.FetchAsync(version) : notes);
     }
 
-    public Task DownloadAsync(Action<int> progress)
+    public Task DownloadAsync(Action<int> progress, CancellationToken cancellation)
         => _manager.DownloadUpdatesAsync(
             _update ?? throw new InvalidOperationException("Check for updates before downloading."),
-            progress, CancellationToken.None);
+            progress, cancellation);
 
     // Exits this process, so nothing may run after it.
     public void Apply() => _manager.ApplyUpdatesAndRestart(_update!.TargetFullRelease);
@@ -77,12 +79,19 @@ public sealed class AppUpdateService : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IUpdateFeed? _feed;
+    private readonly UpdateActivity _activity;
+    private readonly Func<bool> _hasPendingWork;
 
     public AppUpdateService() : this(VelopackUpdateFeed.TryCreate())
     {
     }
 
-    internal AppUpdateService(IUpdateFeed? feed) => _feed = feed;
+    internal AppUpdateService(IUpdateFeed? feed, UpdateActivity? activity = null, Func<bool>? hasPendingWork = null)
+    {
+        _feed = feed;
+        _activity = activity ?? new UpdateActivity();
+        _hasPendingWork = hasPendingWork ?? (() => false);
+    }
 
     public event Action<string>? UpdateFound;
 
@@ -108,7 +117,8 @@ public sealed class AppUpdateService : IDisposable
         return probe;
     });
 
-    public Task DownloadAndRestartAsync(Action<int> progress) => ExclusiveAsync(async () =>
+    public Task DownloadAndRestartAsync(Action<int> progress, Action? waiting = null,
+        CancellationToken cancellation = default) => ExclusiveAsync(async () =>
     {
         if (_feed is null || State.State != UpdateState.Available)
             throw new InvalidOperationException("There is no update to download.");
@@ -118,8 +128,20 @@ public sealed class AppUpdateService : IDisposable
         State = new UpdateProbe(UpdateState.Unavailable, "");
         try
         {
-            await _feed.DownloadAsync(progress);
-            _feed.Apply();
+            await _feed.DownloadAsync(progress, cancellation);
+            waiting?.Invoke();
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                using var install = _activity.TryBeginInstall(_hasPendingWork);
+                if (install is not null)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    _feed.Apply();
+                    break;
+                }
+                await Task.Delay(150, cancellation);
+            }
         }
         catch
         {

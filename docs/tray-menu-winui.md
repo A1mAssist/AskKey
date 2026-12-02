@@ -331,17 +331,12 @@ File.AppendAllText(
 
 ## 8. 部署提示
 
-运行目录必须来自 `dotnet build` 的输出，**不要**用 `dotnet publish` 的路径——publish 会丢 `App.xbf`、`Theme.xbf`、`Views/`、`Helpers/`，导致 `XAML parsing failed`：
+AskKey 的发布入口使用 `dotnet publish -r win-x64 --self-contained true`，同时打入主程序和 helper 的 .NET 运行库：
 
 ```powershell
-dotnet build .\windows\YourApp.WinUI\YourApp.WinUI.csproj -c Release -p:Platform=x64 -p:YourAppUnsigned=true
-dotnet test  .\windows\YourApp.slnx -c Release --no-build
-
-# 完整复制 build 输出到独立目录，再从那里启动
-$src = '.\windows\YourApp.WinUI\bin\x64\Release\net10.0-windows10.0.26100.0'
-$dst = 'D:\Tools\Temp\YourApp-run-<tag>'
-Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
-Start-Process -FilePath (Join-Path $dst 'YourApp.exe') -WorkingDirectory $dst -WindowStyle Hidden
+dotnet run --project .\src\AskKey.Build -- publish
 ```
 
-核对复制后的文件数（自包含 WinUI 约 1286 个文件），并确认 `App.xbf`、主窗口 `.xbf`、`Views/`、`Helpers/` 都在。启动后记录 PID 报给用户。
+移植到其他项目时，要一并保留 WinUI 项目中的 `IncludeCompiledXamlInPublish` 和 helper 发布规则。WinUI 默认将编译后的 XBF 复制到 build 输出，但 .NET 的 publish 收集器不会自动带上这些文件；缺少它们会导致 `XAML parsing failed`。AskKey 已在发布清单中显式加入 XBF，不再用复制普通 build 输出的方式打包。
+
+验收发布目录时，确认 `App.xbf`、`Theme.xbf`、`Views/`、`Dialogs/`、`Helpers/` 完整，主程序和 helper 目录均含 `hostfxr.dll`、`hostpolicy.dll`、`coreclr.dll`，且两份 runtimeconfig 使用 `includedFrameworks`。`WindowsAppSDKSelfContained=true` 只包含 Windows App SDK，不能替代 .NET 自包含发布。无签名构建还必须通过主程序内嵌的 helper 完整性校验。

@@ -16,6 +16,7 @@ public partial class ApprovalWindow : Window
 {
     private readonly AppHost _host;
     private readonly BrokerPendingApproval _pending;
+    private readonly GroupAllowanceProposal? _groupAllowance;
     private readonly BrokerCredentialWriteSummary? _write;
     private readonly BrokerOrganizationSummary? _organization;
     private readonly BrokerFileWriteSummary? _file;
@@ -65,6 +66,19 @@ public partial class ApprovalWindow : Window
         TimedButton.Visibility = request.Operation == BrokerApprovalOperation.Read
                                  && _host.Preferences.TimedAllowanceEnabled ? Visibility.Visible : Visibility.Collapsed;
         TimedButton.Content = Loc.F("Allow for {0} minutes", _host.Preferences.DefaultTimedAllowanceMinutes);
+        _groupAllowance = _host.Vault.PrepareGroupAllowance(pending);
+        if (_groupAllowance is { } group)
+        {
+            GroupAllowancePanel.Visibility = Visibility.Visible;
+            var label = Loc.F("Apply timed access to {0} ({1} credentials)", group.Group, group.MemberNames.Count);
+            GroupAllowanceLabel.Text = label;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(GroupAllowanceToggle, label);
+            GroupMembersText.Text = string.Join(" · ", group.MemberNames);
+            GroupAllowanceToggle.Checked += (_, _) => TimedButton.Content =
+                Loc.F("Allow group for {0} minutes", _host.Preferences.DefaultTimedAllowanceMinutes);
+            GroupAllowanceToggle.Unchecked += (_, _) => TimedButton.Content =
+                Loc.F("Allow for {0} minutes", _host.Preferences.DefaultTimedAllowanceMinutes);
+        }
         SetApprovalButton(request.Operation, _write);
         PopulateFileCard();
         PopulateDetails();
@@ -332,16 +346,17 @@ public partial class ApprovalWindow : Window
 
     private void Allow_Click(object sender, RoutedEventArgs e) => Decide(BrokerApprovalDecision.Once);
     private void Timed_Click(object sender, RoutedEventArgs e)
-        => Decide(BrokerApprovalDecision.TimedAllow(TimeSpan.FromMinutes(_host.Preferences.DefaultTimedAllowanceMinutes)));
+        => Decide(BrokerApprovalDecision.TimedAllow(TimeSpan.FromMinutes(_host.Preferences.DefaultTimedAllowanceMinutes)),
+            GroupAllowanceToggle.IsChecked == true ? _groupAllowance : null);
     private void Deny_Click(object sender, RoutedEventArgs e) => Decide(BrokerApprovalDecision.Deny);
 
-    private void Decide(BrokerApprovalDecision decision)
+    private void Decide(BrokerApprovalDecision decision, GroupAllowanceProposal? group = null)
     {
         if (_decided) return;
         _decided = true;
         _timer.Stop();
         ClearRevealedMaterial();
-        _host.Decide(_pending, decision);
+        _host.Decide(_pending, decision, group);
         Close();
     }
 
