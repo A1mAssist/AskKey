@@ -169,15 +169,15 @@ must sign the host and helper with the same publisher.
 
 ## Troubleshooting packaging
 
-- **1.0.5 exits before opening a window** — the published layout omitted
-  `AskKey.pri`. Use 1.0.6 or later; reinstalling the same 1.0.5 payload does not
-  supply the missing file.
+- **The original 1.0.5 build exits before opening a window** — its published layout
+  omitted `AskKey.pri`. Download the replacement 1.0.5 installer from GitHub; the
+  original download does not contain the missing file.
 - **MSI error 1310 on `current\Accessibility.dll` after updating** — the updater
   moved a private staging directory into Program Files with its user-only ACL.
   Cancel the failed installation, then restore inheritance on
   `%ProgramFiles%\AskKey\current` from an elevated terminal:
   `icacls (Join-Path $env:ProgramFiles 'AskKey/current') /reset /T /Q` (PowerShell).
-  Install 1.0.6 or later afterwards. Do not reset or delete AppData, vault files,
+  Install the replacement 1.0.5 build afterwards. Do not reset or delete AppData, vault files,
   key material, or Guard data; these retain their private ACLs.
 
 - **`The payload contains more than one host executable: Helpers\win-x64\askkey.exe`** —

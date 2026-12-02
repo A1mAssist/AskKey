@@ -23,10 +23,10 @@
 运行前先校验下载。每个 Release 都带 `AskKey-<version>.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.6.exe
+Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.5.exe
 ```
 
-把结果和 `AskKey-1.0.6.sha256` 里对应的一行比对；MSI 的校验值也在同一个文件里。
+把结果和 `AskKey-1.0.5.sha256` 里对应的一行比对；MSI 的校验值也在同一个文件里。
 
 升级直接用新版安装包覆盖安装即可。Windows Installer 会原地替换应用和 Guard，已保存的凭据不受影响。
 

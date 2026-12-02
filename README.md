@@ -23,10 +23,10 @@ Download `AskKeySetup-<version>.exe` from [Releases](https://github.com/A1mAssis
 Verify the download first. Every release ships `AskKey-<version>.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.6.exe
+Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.5.exe
 ```
 
-Compare it with the matching line in `AskKey-1.0.6.sha256`. The MSI checksums are in the same file.
+Compare it with the matching line in `AskKey-1.0.5.sha256`. The MSI checksums are in the same file.
 
 To upgrade, run the newer setup over the existing install. Windows Installer replaces both packages in place and your credentials are untouched.
 
