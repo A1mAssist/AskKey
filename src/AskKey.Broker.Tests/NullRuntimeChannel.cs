@@ -30,6 +30,8 @@ internal static class NullRuntimeChannel
             return clients;
         });
         channel.AcceptTask = accept;
+        // Direct runtime calls require connected streams before they start pumping I/O.
+        accept.GetAwaiter().GetResult();
         return channel;
     }
 
