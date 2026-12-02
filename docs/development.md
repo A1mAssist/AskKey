@@ -98,13 +98,13 @@ does not carry the shipping version.
 
 The tool runs the tests, publishes the host and helper with `dotnet publish -r win-x64
 --self-contained true`, verifies that both carry their .NET runtime, includes the compiled
-XAML files, keeps English and `zh-CN` resources, signs when requested, runs
+XAML files and the app resource index, keeps English and `zh-CN` resources, signs when requested, runs
 `vpk pack`, publishes the Guard service, builds the Guard MSI, and finally produces
 `AskKeySetup-<version>.exe` containing both the app and Guard.
 
 `WindowsAppSDKSelfContained` alone only bundles Windows App SDK; it does not bundle .NET.
 Do not substitute ordinary build output for the publish payload. The WinUI project's
-`IncludeCompiledXamlInPublish` target includes the generated XBF files, while
+`IncludeCompiledXamlInPublish` target includes the generated XBF files and `AskKey.pri`, while
 `CopyHelperToPublish` supplies the self-contained helper used by the embedded integrity manifest.
 
 `--skip-tests` exists for re-running packaging after a green run; do not use it to skip a
@@ -130,7 +130,13 @@ boundary, and the topology gate rejects a portable copy once it has been moved.
 1. Bump `AskKeyVersion.Current`.
 2. Write the bilingual release notes, English first, matching the previous release's shape.
 3. `dotnet run --project .\src\AskKey.Build -- publish`.
-4. Upload `AskKeySetup-<version>.exe`, `AskKey-win.msi`, `AskKeyGuard-<version>.msi`,
+4. Launch the actual final published payload with isolated data using the background
+   UIA workflow. Inspect a rendered window after interaction. A runtime-load hook or
+   synthetic UI harness does not establish that the published app can start.
+5. Verify an installed update and a newer MSI overlay; check that the installed
+   current directory inherits Program Files permissions rather than the private
+   updater staging permissions. Install/update fast callbacks restore this inheritance.
+6. Upload `AskKeySetup-<version>.exe`, `AskKey-win.msi`, `AskKeyGuard-<version>.msi`,
    `AskKey-<version>.sha256`, `AskKey-<version>-full.nupkg`, `releases.win.json`,
    `assets.win.json` and `RELEASES` to the GitHub release.
 
@@ -162,6 +168,17 @@ Agent connections. Windows SmartScreen still warns for unsigned downloads. A sig
 must sign the host and helper with the same publisher.
 
 ## Troubleshooting packaging
+
+- **1.0.5 exits before opening a window** — the published layout omitted
+  `AskKey.pri`. Use 1.0.6 or later; reinstalling the same 1.0.5 payload does not
+  supply the missing file.
+- **MSI error 1310 on `current\Accessibility.dll` after updating** — the updater
+  moved a private staging directory into Program Files with its user-only ACL.
+  Cancel the failed installation, then restore inheritance on
+  `%ProgramFiles%\AskKey\current` from an elevated terminal:
+  `icacls (Join-Path $env:ProgramFiles 'AskKey/current') /reset /T /Q` (PowerShell).
+  Install 1.0.6 or later afterwards. Do not reset or delete AppData, vault files,
+  key material, or Guard data; these retain their private ACLs.
 
 - **`The payload contains more than one host executable: Helpers\win-x64\askkey.exe`** —
   an earlier `-r win-x64` build left a RID subtree in

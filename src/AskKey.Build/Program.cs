@@ -197,6 +197,7 @@ internal static partial class BuildTool
                  {
                      hostPath,
                      helperPath,
+                     Path.Combine(publishDir, "AskKey.pri"),
                      Path.Combine(publishDir, "App.xbf"),
                      Path.Combine(publishDir, "Views")
                  })

@@ -45,10 +45,14 @@
     <InternalsVisibleTo Include="AskKeyApp.Tests" />
   </ItemGroup>
 
-  <!-- WinUI adds XBFs to build output, but the .NET publish collector does not include them. -->
+  <!-- WinUI build output includes XBFs and the app PRI, which .NET publish omits. -->
   <Target Name="IncludeCompiledXamlInPublish" BeforeTargets="ComputeResolvedFilesToPublishList"
           DependsOnTargets="AddProcessedXamlFilesToCopyLocal">
     <ItemGroup>
+      <ResolvedFileToPublish Include="$(TargetDir)$(TargetName).pri">
+        <RelativePath>$(TargetName).pri</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
       <ResolvedFileToPublish Include="@(_ProcessedXamlFilesToCopyLocalWithTargetPath)">
         <RelativePath>%(_ProcessedXamlFilesToCopyLocalWithTargetPath.TargetPath)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
