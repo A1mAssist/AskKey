@@ -133,6 +133,76 @@ public sealed class HookTests
         Assert.Equal("allow", Single(cursor)["permission"]!.GetValue<string>());
     }
 
+    [Fact]
+    public void CopilotPromptCatalogCompletionReleasesTheFollowingSsh()
+    {
+        using var temp = new TempDirectory();
+        var store = new DiscoveryTurnStore(temp.Combine("credential-discovery"), () => 1000d);
+        Assert.Equal(string.Empty, RunHook("copilot", CopilotPrompt("session-a"), store));
+        var denied = Single(RunHook("copilot", CopilotTool(
+            "bash", new JsonObject { ["command"] = "ssh host" }, after: false, "session-a"), store));
+        Assert.Equal("deny", denied["permissionDecision"]!.GetValue<string>());
+        Assert.Contains("This SSH command has NOT run", denied["permissionDecisionReason"]!.GetValue<string>());
+
+        Assert.Equal(string.Empty, RunHook("copilot", CopilotTool(
+            "askkey-list_credentials", new JsonObject(), after: false, "session-a"), store));
+        Assert.Equal(string.Empty, RunHook("copilot", CopilotTool(
+            "askkey-list_credentials", new JsonObject(), after: true, "session-a"), store));
+        Assert.Equal(string.Empty, RunHook("copilot", CopilotTool(
+            "bash", new JsonObject { ["command"] = "ssh host" }, after: false, "session-a"), store));
+    }
+
+    [Fact]
+    public void CopilotAcceptsStringToolArgsAndSettlesOnAnUnmatchedCompletion()
+    {
+        using var temp = new TempDirectory();
+        var store = new DiscoveryTurnStore(temp.Combine("credential-discovery"), () => 1000d);
+        Assert.Equal(string.Empty, RunHook("copilot", CopilotPrompt("session-b"), store));
+        var denied = Single(RunHook("copilot", CopilotTool(
+            "bash", "{\"command\":\"ssh host\"}", after: false, "session-b"), store));
+        Assert.Equal("deny", denied["permissionDecision"]!.GetValue<string>());
+        Assert.Equal(string.Empty, RunHook("copilot", CopilotTool(
+            "askkey/list_credentials", new JsonObject(), after: true, "session-b"), store));
+        Assert.Equal(string.Empty, RunHook("copilot", CopilotTool(
+            "bash", new JsonObject { ["command"] = "ssh host" }, after: false, "session-b"), store));
+    }
+
+    [Fact]
+    public void CopilotRejectsForeignEnvelopesWithoutCreatingState()
+    {
+        using var temp = new TempDirectory();
+        var directory = temp.Combine("credential-discovery");
+        var store = new DiscoveryTurnStore(directory, () => 1000d);
+        var foreign = CopilotTool("bash", new JsonObject { ["command"] = "ssh host" }, false, "s");
+        foreign["hookEventName"] = "PreToolUse";
+        Assert.Equal(string.Empty, RunHook("copilot", foreign, store));
+        var boolTimestamp = CopilotPrompt("s");
+        boolTimestamp["timestamp"] = true;
+        Assert.Equal(string.Empty, RunHook("copilot", boolTimestamp, store));
+        Assert.False(File.Exists(Path.Combine(directory, "state.json")));
+    }
+
+    [Fact]
+    public void AntigravityOnlyRemindsOnNativeSessionStartAndAlwaysWritesAnObject()
+    {
+        var reminder = Single(RunHookRaw("antigravity", "{\"hookEventName\":\"SessionStart\",\"conversationId\":\"c1\"}"));
+        var step = reminder["injectSteps"]![0]!["systemMessage"]!["systemMessage"]!.GetValue<string>();
+        Assert.Contains("list_credentials", step, StringComparison.Ordinal);
+        Assert.Equal("{}\n", RunHookRaw("antigravity", "{\"hookEventName\":\"PreToolUse\",\"conversationId\":\"c1\"}"));
+        Assert.Equal("{}\n", RunHookRaw("antigravity", "{bad json"));
+    }
+
+    [Fact]
+    public void OversizedDocumentHookInputIsDrainedToEofBeforeReturningNeutral()
+    {
+        var size = 2 * 1024 * 1024;
+        using var input = new RepeatingStream(size, (byte)' ');
+        using var output = new MemoryStream();
+        CommandDiscoveryHook.Run("claude", input, output);
+        Assert.Equal(size, input.Position);
+        Assert.Equal(string.Empty, Encoding.UTF8.GetString(output.ToArray()));
+    }
+
     private static string RunHook(string client, JsonObject input, DiscoveryTurnStore store)
         => RunHookRaw(client, input.ToJsonString(), store);
 
@@ -174,6 +244,50 @@ public sealed class HookTests
             ["tool_input"] = new JsonObject { ["command"] = command },
         };
 
+    private static JsonObject CopilotPrompt(string session) => new()
+    {
+        ["sessionId"] = session,
+        ["timestamp"] = 1000,
+        ["cwd"] = "C:\\work",
+        ["prompt"] = "check the server",
+    };
+
+    private static JsonObject CopilotTool(
+        string tool, JsonNode arguments, bool after, string session)
+    {
+        var input = new JsonObject
+        {
+            ["sessionId"] = session,
+            ["timestamp"] = 1000,
+            ["cwd"] = "C:\\work",
+            ["toolName"] = tool,
+            ["toolArgs"] = arguments,
+        };
+        if (after) input["toolResult"] = new JsonObject();
+        return input;
+    }
+
     private static JsonObject Single(string output)
         => JsonNode.Parse(output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Single())!.AsObject();
+
+    private sealed class RepeatingStream(int length, byte value) : Stream
+    {
+        private int _position;
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => length;
+        public override long Position { get => _position; set => _position = (int)value; }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var take = Math.Min(count, length - _position);
+            Array.Fill(buffer, value, offset, take);
+            _position += take;
+            return take;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }

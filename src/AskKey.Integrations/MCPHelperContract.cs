@@ -38,6 +38,12 @@ public static class MCPHelperContract
         public static Identity CursorClient { get; } = new("cursor", "0", "askkey", AskKeyVersion.Current);
 
         public static Identity ClaudeClient { get; } = new("claude-code", "0", "askkey", AskKeyVersion.Current);
+
+        public static Identity CopilotClient { get; } = new("copilot", "0", "askkey", AskKeyVersion.Current);
+
+        public static Identity AntigravityClient { get; } = new("antigravity", "0", "askkey", AskKeyVersion.Current);
+
+        public static Identity OpenCodeClient { get; } = new("opencode", "0", "askkey", AskKeyVersion.Current);
     }
 
     public sealed record Inspection(string Version, IReadOnlyList<string> Tools);

@@ -93,10 +93,14 @@ internal static class LocalizationCatalog
         ["Codex"] = "Codex",
         ["Cursor"] = "Cursor",
         ["Grok CLI"] = "Grok CLI",
+        ["GitHub Copilot"] = "GitHub Copilot",
+        ["Antigravity"] = "Antigravity",
+        ["OpenCode"] = "OpenCode",
         ["AUTOMATIC SETUP"] = "自动配置",
         ["Connect an installed client without copying configuration. Ask Key writes only its own MCP server and discovery hook, keeps a backup, then verifies both."] =
             "无需复制配置即可连接已安装的客户端。请旨只写入自己的 MCP 服务器和凭证发现钩子，保留备份，然后验证两者。",
         ["MCP server and credential discovery"] = "MCP 服务器与凭证发现",
+        ["MCP server only; no SSH reminder"] = "仅 MCP 服务器；无 SSH 提醒",
         ["Not checked"] = "尚未检查",
         ["Checking…"] = "正在检查…",
         ["Connecting…"] = "正在连接…",
@@ -113,6 +117,15 @@ internal static class LocalizationCatalog
         ["Connect {0} to Ask Key?"] = "将 {0} 连接到请旨？",
         ["Ask Key will back up existing files, add its MCP server and credential discovery hook, then verify both."] =
             "请旨将备份现有文件，写入自己的 MCP 服务器和凭证发现钩子，然后验证两者。",
+        ["Ask Key will back up existing files, add its MCP server, then verify it."] =
+            "请旨将备份现有文件，写入自己的 MCP 服务器，然后进行验证。",
+        ["Approved commands run outside the client sandbox."] = "批准的命令会在客户端沙箱之外运行。",
+        ["No discovery hook is available for this client. Ask Key connects only its MCP server."] =
+            "此客户端没有可用的凭证发现钩子。请旨只连接其 MCP 服务器。",
+        ["If the discovery hook fails, Ask Key restores the hook. A verified MCP connection is kept."] =
+            "如果凭证发现钩子配置失败，请旨会恢复钩子；已验证的 MCP 连接会保留。",
+        ["If setup fails verification, Ask Key restores the configuration it changed."] =
+            "如果配置未通过验证，请旨会恢复它改动的配置。",
         ["MCP configuration: {0} ({1})"] = "MCP 配置：{0}（{1}）",
         ["MCP configuration: user scope managed by the Claude Code CLI."] =
             "MCP 配置：由 Claude Code 命令行管理用户级配置。",
@@ -135,6 +148,30 @@ internal static class LocalizationCatalog
         ["This Codex version is not verified for automatic setup. Update Codex or use manual configuration."] =
             "此 Codex 版本尚未验证自动配置。请更新 Codex，或使用手动配置。",
         ["The client configuration could not be updated or verified."] = "无法更新或验证客户端配置。",
+        ["This client version is not verified for automatic setup. Update the client and try again."] =
+            "此客户端版本尚未验证自动配置。请更新客户端后重试。",
+        ["This client CLI does not support the required MCP commands. Update the client and try again."] =
+            "此客户端命令行工具不支持所需的 MCP 命令。请更新客户端后重试。",
+        ["Ask Key will not write a client configuration that is a link or special file."] =
+            "请旨不会写入符号链接或特殊文件的客户端配置。",
+        ["The client configuration is not valid for automatic setup, so it was left unchanged."] =
+            "客户端配置不符合自动配置要求，已保持原样。",
+        ["Both OpenCode global configuration files are ambiguous, so they were left unchanged."] =
+            "两个 OpenCode 全局配置文件存在歧义，均已保持原样。",
+        ["An existing askkey entry belongs to another configuration and was left unchanged."] =
+            "已有的 askkey 条目属于其他配置，已保持原样。",
+        ["The askkey entry is disabled in this client and was left unchanged."] =
+            "此客户端中的 askkey 条目已禁用，已保持原样。",
+        ["Both OpenCode askkey entry shapes exist and were left unchanged."] =
+            "OpenCode 的两种 askkey 条目同时存在，已保持原样。",
+        ["The client configuration changed after review and was left unchanged."] =
+            "客户端配置在检查后发生变化，已保持原样。",
+        ["Ask Key could not write the client configuration."] = "请旨无法写入客户端配置。",
+        ["The client configuration could not be verified after writing."] = "写入后无法验证客户端配置。",
+        ["The client configuration was not verified (connection_failed)."] = "客户端配置验证失败（连接失败）。",
+        ["The client configuration was not verified (helper_signature)."] = "客户端配置验证失败（Helper 签名不可信）。",
+        ["The client configuration was not verified (helper_contract)."] = "客户端配置验证失败（Helper 契约不匹配）。",
+        ["The client configuration was not verified (broker_unhealthy)."] = "客户端配置验证失败（Broker 未运行）。",
         ["The client connection failed and Ask Key could not restore the credential discovery hook."] =
             "客户端连接失败，且请旨无法恢复凭证发现钩子。",
         ["Appearance"] = "外观",

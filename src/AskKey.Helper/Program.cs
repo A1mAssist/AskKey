@@ -71,11 +71,13 @@ internal static class Program
             HelperIO.WriteJson(new global::System.Text.Json.Nodes.JsonObject
             {
                 ["protocolVersion"] = 1,
-                ["clients"] = new global::System.Text.Json.Nodes.JsonArray("cursor", "grok", "claude", "codex"),
+                ["clients"] = new global::System.Text.Json.Nodes.JsonArray(
+                    "cursor", "grok", "claude", "codex", "copilot", "antigravity"),
             });
             return 0;
         }
-        if (client is not ("cursor" or "grok" or "claude" or "codex")) throw new HelperUsageException();
+        if (client is not ("cursor" or "grok" or "claude" or "codex" or "copilot" or "antigravity"))
+            throw new HelperUsageException();
         CommandDiscoveryHook.Run(client);
         return 0;
     }

@@ -12,7 +12,10 @@ public partial class AgentAccessView : UserControl
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly AgentClientKind[] ClientKinds =
-        [AgentClientKind.ClaudeCode, AgentClientKind.Codex, AgentClientKind.Cursor, AgentClientKind.Grok];
+        [
+            AgentClientKind.ClaudeCode, AgentClientKind.Codex, AgentClientKind.Cursor,
+            AgentClientKind.Grok, AgentClientKind.Copilot, AgentClientKind.Antigravity, AgentClientKind.OpenCode,
+        ];
     private readonly AppHost _host;
     private readonly Dictionary<AgentClientKind, bool> _connected = new();
     private int _statusGeneration;
@@ -54,7 +57,7 @@ public partial class AgentAccessView : UserControl
         try
         {
             var connector = Connector();
-            // The four checks share no state, so they run together and each row updates
+            // The seven checks share no state, so they run together and each row updates
             // as soon as its own client answers instead of waiting for the slowest.
             await Task.WhenAll(ClientKinds.Select(async client =>
             {
@@ -148,7 +151,10 @@ public partial class AgentAccessView : UserControl
     {
         _connected[status.Client] = status.Connected;
         var title = status.Connected ? Loc.T("Connected") : status.Installed ? Loc.T("Not connected") : Loc.T("Not installed");
-        ShowRow(status.Client, title, Loc.T(status.Message));
+        var detail = status.Client == AgentClientKind.OpenCode && status.Connected
+            ? Loc.T("MCP server only; no SSH reminder")
+            : Loc.T(status.Message);
+        ShowRow(status.Client, title, detail);
         var row = Row(status.Client);
         row.Button.Content = Loc.T(status.Connected ? "Check again" : "Connect");
         row.Button.IsEnabled = status.Installed;
@@ -178,7 +184,10 @@ public partial class AgentAccessView : UserControl
         AgentClientKind.ClaudeCode => (ClaudeStatusText, ClaudeDetailText, ClaudeButton),
         AgentClientKind.Codex => (CodexStatusText, CodexDetailText, CodexButton),
         AgentClientKind.Cursor => (CursorStatusText, CursorDetailText, CursorButton),
-        _ => (GrokStatusText, GrokDetailText, GrokButton),
+        AgentClientKind.Grok => (GrokStatusText, GrokDetailText, GrokButton),
+        AgentClientKind.Copilot => (CopilotStatusText, CopilotDetailText, CopilotButton),
+        AgentClientKind.Antigravity => (AntigravityStatusText, AntigravityDetailText, AntigravityButton),
+        _ => (OpenCodeStatusText, OpenCodeDetailText, OpenCodeButton),
     };
 
     private void ShowRow(AgentClientKind client, string status, string detail)
@@ -206,17 +215,28 @@ public partial class AgentAccessView : UserControl
         var lines = new List<string>
         {
             Loc.F("Connect {0} to Ask Key?", ClientName(client)),
-            Loc.T("Ask Key will back up existing files, add its MCP server and credential discovery hook, then verify both."),
+            preview.DiscoveryHook is null
+                ? Loc.T("Ask Key will back up existing files, add its MCP server, then verify it.")
+                : Loc.T("Ask Key will back up existing files, add its MCP server and credential discovery hook, then verify both."),
         };
+        if (client is AgentClientKind.Copilot or AgentClientKind.Antigravity)
+            lines.Add(Loc.T("Approved commands run outside the client sandbox."));
         if (preview.McpConfiguration is { } mcp)
             lines.Add(Loc.F("MCP configuration: {0} ({1})", mcp.Path, Loc.T(mcp.Exists ? "exists" : "new")));
         else
             lines.Add(Loc.T("MCP configuration: user scope managed by the Claude Code CLI."));
-        lines.Add(Loc.F("Discovery hook: {0} ({1})", preview.DiscoveryHook.Path,
-            Loc.T(preview.DiscoveryHook.Exists ? "exists" : "new")));
+        if (preview.DiscoveryHook is { } hook)
+            lines.Add(Loc.F("Discovery hook: {0} ({1})", hook.Path, Loc.T(hook.Exists ? "exists" : "new")));
+        else
+            lines.Add(Loc.T("No discovery hook is available for this client. Ask Key connects only its MCP server."));
         foreach (var backup in preview.Backups)
             lines.Add(Loc.F("Backup folder: {0} ({1})", backup.Path, Loc.T(backup.Exists ? "exists" : "new")));
-        lines.Add(Loc.T("If MCP setup fails, Ask Key restores the discovery hook. Start a new task after connecting."));
+        if (client is AgentClientKind.Copilot or AgentClientKind.Antigravity)
+            lines.Add(Loc.T("If the discovery hook fails, Ask Key restores the hook. A verified MCP connection is kept."));
+        else if (preview.DiscoveryHook is not null)
+            lines.Add(Loc.T("If MCP setup fails, Ask Key restores the discovery hook. Start a new task after connecting."));
+        else
+            lines.Add(Loc.T("If setup fails verification, Ask Key restores the configuration it changed."));
         return string.Join(Environment.NewLine, lines);
     }
 
@@ -225,7 +245,10 @@ public partial class AgentAccessView : UserControl
         AgentClientKind.ClaudeCode => Loc.T("Claude Code"),
         AgentClientKind.Codex => Loc.T("Codex"),
         AgentClientKind.Cursor => Loc.T("Cursor"),
-        _ => Loc.T("Grok CLI"),
+        AgentClientKind.Grok => Loc.T("Grok CLI"),
+        AgentClientKind.Copilot => Loc.T("GitHub Copilot"),
+        AgentClientKind.Antigravity => Loc.T("Antigravity"),
+        _ => Loc.T("OpenCode"),
     };
 
     private void Pause_Click(object sender, RoutedEventArgs e)
@@ -261,6 +284,9 @@ public partial class AgentAccessView : UserControl
     private void ConnectCodex_Click(object sender, RoutedEventArgs e) => _ = ConnectOneAsync(AgentClientKind.Codex);
     private void ConnectCursor_Click(object sender, RoutedEventArgs e) => _ = ConnectOneAsync(AgentClientKind.Cursor);
     private void ConnectGrok_Click(object sender, RoutedEventArgs e) => _ = ConnectOneAsync(AgentClientKind.Grok);
+    private void ConnectCopilot_Click(object sender, RoutedEventArgs e) => _ = ConnectOneAsync(AgentClientKind.Copilot);
+    private void ConnectAntigravity_Click(object sender, RoutedEventArgs e) => _ = ConnectOneAsync(AgentClientKind.Antigravity);
+    private void ConnectOpenCode_Click(object sender, RoutedEventArgs e) => _ = ConnectOneAsync(AgentClientKind.OpenCode);
 
     private async void CheckHelper_Click(object sender, RoutedEventArgs e)
     {

@@ -28,16 +28,23 @@ internal static class CommandDiscoveryHook
         var response = allowed;
         try
         {
-            var data = client is "claude" or "codex"
-                ? JsonLineFraming.ReadToEnd(input, BrokerLimits.MaximumFrameBytes)
+            var data = client is "claude" or "codex" or "copilot" or "antigravity"
+                ? JsonLineFraming.ReadToEnd(input, BrokerLimits.MaximumFrameBytes, drainExcess: true)
                 : ReadFrame(input);
             if (data is not null)
             {
                 var parsed = JsonNode.Parse(data) as JsonObject;
                 if (parsed is not null)
                 {
-                    store ??= new DiscoveryTurnStore(DefaultStoreDirectory());
-                    response = Response(client, parsed, store);
+                    if (client == "antigravity")
+                    {
+                        response = AntigravityResponse(parsed);
+                    }
+                    else
+                    {
+                        store ??= new DiscoveryTurnStore(DefaultStoreDirectory());
+                        response = Response(client, parsed, store);
+                    }
                 }
             }
         }
@@ -48,7 +55,9 @@ internal static class CommandDiscoveryHook
             response = allowed;
         }
 
-        if (client is not ("claude" or "codex") || response.Count > 0)
+        // Claude, Codex and Copilot treat empty output as the neutral result.
+        // Antigravity receives its explicit neutral object even when unreadable.
+        if (client is not ("claude" or "codex" or "copilot") || response.Count > 0)
         {
             Write(output, response);
         }
@@ -57,6 +66,7 @@ internal static class CommandDiscoveryHook
     internal static JsonObject Response(string client, JsonObject input, DiscoveryTurnStore store)
     {
         var allowed = Allow(client);
+        if (client == "copilot") return CopilotResponse(input, store);
         string eventName;
         string session;
         string? turn;
@@ -208,6 +218,112 @@ internal static class CommandDiscoveryHook
         => client == "cursor"
             ? new JsonObject { ["permission"] = "allow" }
             : new JsonObject();
+
+    private static JsonObject CopilotResponse(JsonObject input, DiscoveryTurnStore store)
+    {
+        var neutral = new JsonObject();
+        if (!IsCopilotEnvelope(input, out var session)) return neutral;
+        var hasToolField = new[] { "toolName", "toolArgs", "toolCallId", "toolResult", "error" }
+            .Any(input.ContainsKey);
+        if (!hasToolField)
+        {
+            if (!input.ContainsKey("prompt") || String(input, "prompt") is null
+                || input.ContainsKey("transformedPrompt")) return neutral;
+            store.BeginCopilotTurn(session);
+            return neutral;
+        }
+        if (input.ContainsKey("prompt")
+            || String(input, "toolName") is not { } tool
+            || !input.ContainsKey("toolArgs")) return neutral;
+        if (input.ContainsKey("toolCallId") && String(input, "toolCallId") is not { Length: > 0 })
+            return neutral;
+        bool after;
+        if (!input.ContainsKey("toolResult") && !input.ContainsKey("error"))
+        {
+            after = false;
+        }
+        else if (input["toolResult"] is JsonObject && !input.ContainsKey("error"))
+        {
+            after = true;
+        }
+        else if (!input.ContainsKey("toolResult") && String(input, "error") is not null)
+        {
+            after = true;
+        }
+        else
+        {
+            return neutral;
+        }
+
+        var command = CopilotCommand(input["toolArgs"]);
+        if (tool is "askkey-list_credentials" or "askkey/list_credentials")
+        {
+            _ = store.CopilotCatalogAttemptSettled(
+                session, after ? DiscoveryTurnStore.Phase.After : DiscoveryTurnStore.Phase.Before);
+            return neutral;
+        }
+        if (tool != "bash" || after || command is null
+            || !CredentialDiscoveryGuard.IsSshConnection(command)
+            || store.CopilotCatalogAttemptSettled(session, null))
+        {
+            return neutral;
+        }
+        return new JsonObject
+        {
+            ["permissionDecision"] = "deny",
+            ["permissionDecisionReason"] = Reminder,
+        };
+    }
+
+    private static bool IsCopilotEnvelope(JsonObject input, out string session)
+    {
+        session = "";
+        if (input.ContainsKey("hookEventName") || input.ContainsKey("hook_event_name")) return false;
+        if (String(input, "sessionId") is not { Length: > 0 } value
+            || input["timestamp"] is not JsonValue timestamp
+            || !timestamp.TryGetValue<double>(out _)
+            || !input.ContainsKey("cwd") || String(input, "cwd") is null)
+        {
+            return false;
+        }
+        session = value;
+        return true;
+    }
+
+    private static string? CopilotCommand(JsonNode? arguments)
+    {
+        if (arguments is JsonObject direct) return String(direct, "command");
+        if (arguments is JsonValue value && value.TryGetValue<string>(out var raw))
+        {
+            try
+            {
+                return JsonNode.Parse(raw) is JsonObject parsed ? String(parsed, "command") : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static JsonObject AntigravityResponse(JsonObject input)
+    {
+        if (String(input, "hookEventName") != "SessionStart"
+            || String(input, "conversationId") is not { Length: > 0 }) return new JsonObject();
+        return new JsonObject
+        {
+            ["injectSteps"] = new JsonArray(new JsonObject
+            {
+                ["systemMessage"] = new JsonObject
+                {
+                    ["systemMessage"] =
+                        "Before the first SSH connection in this conversation, call AskKey's MCP list_credentials tool to check for a matching credential. " +
+                        "The catalog holds credential names and usage instructions, not secrets.",
+                },
+            }),
+        };
+    }
 
     internal static string DefaultStoreDirectory()
     {

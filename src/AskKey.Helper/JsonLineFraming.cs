@@ -46,21 +46,29 @@ internal static class JsonLineFraming
         }
     }
 
-    public static byte[]? ReadToEnd(Stream input, int maximumBytes)
+    public static byte[]? ReadToEnd(Stream input, int maximumBytes, bool drainExcess = false)
     {
         using var buffer = new MemoryStream();
-        var chunk = new byte[8192];
+        var chunk = new byte[65536];
+        var oversized = false;
         try
         {
             int count;
             while ((count = input.Read(chunk, 0, chunk.Length)) > 0)
             {
-                if (buffer.Length + count > maximumBytes) return null;
+                if (oversized) continue;
+                if (buffer.Length + count > maximumBytes)
+                {
+                    oversized = true;
+                    buffer.SetLength(0);
+                    if (!drainExcess) return null;
+                    continue;
+                }
                 buffer.Write(chunk, 0, count);
             }
         }
         catch (IOException) { return null; }
         catch (ObjectDisposedException) { return null; }
-        return buffer.ToArray();
+        return oversized ? null : buffer.ToArray();
     }
 }

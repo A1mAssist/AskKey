@@ -63,6 +63,9 @@ internal sealed class DiscoveryTurnStore
 
         [JsonPropertyName("claudeCalls")]
         public Dictionary<string, Generation> ClaudeCalls { get; set; } = new(StringComparer.Ordinal);
+
+        [JsonPropertyName("copilotTurns")]
+        public Dictionary<string, Generation> CopilotTurns { get; set; } = new(StringComparer.Ordinal);
     }
 
     private const int MaximumStateBytes = 1_048_576;
@@ -111,6 +114,58 @@ internal sealed class DiscoveryTurnStore
                 Touched = Now(),
             };
             return true;
+        });
+    }
+
+    public void BeginCopilotTurn(string session)
+    {
+        Validate(session);
+        WithState(state =>
+        {
+            var turns = state.CopilotTurns ??= new Dictionary<string, Generation>(StringComparer.Ordinal);
+            turns[Hash("copilot", session)] = new Generation
+            {
+                Key = Guid.NewGuid().ToString(),
+                Touched = Now(),
+            };
+            return true;
+        });
+    }
+
+    /// <summary>Copilot has no turn ID. A finished catalog callback settles the
+    /// current session turn even when its start was not recorded.</summary>
+    public bool CopilotCatalogAttemptSettled(string session, Phase? catalog)
+    {
+        Validate(session);
+        return WithState(state =>
+        {
+            var now = Now();
+            PruneTurns(state, now);
+            var turns = state.CopilotTurns ??= new Dictionary<string, Generation>(StringComparer.Ordinal);
+            var sessionKey = Hash("copilot", session);
+            if (!turns.TryGetValue(sessionKey, out var generation))
+            {
+                generation = new Generation { Key = Guid.NewGuid().ToString(), Touched = now };
+                turns[sessionKey] = generation;
+            }
+            generation.Touched = now;
+            if (!state.Turns.TryGetValue(generation.Key, out var entry))
+            {
+                entry = new TurnState { Touched = now };
+                state.Turns[generation.Key] = entry;
+            }
+            switch (catalog)
+            {
+                case Phase.Before:
+                    entry.Touched = now;
+                    break;
+                case Phase.After:
+                    entry.Completed = true;
+                    entry.Touched = now;
+                    break;
+            }
+            PruneTurns(state, now);
+            return entry.Completed || now - entry.Touched >= NoProgressSeconds;
         });
     }
 
@@ -239,6 +294,7 @@ internal sealed class DiscoveryTurnStore
         PruneGenerations(state.GrokCalls, now);
         PruneGenerations(state.ClaudeTurns, now);
         PruneGenerations(state.ClaudeCalls, now);
+        PruneGenerations(state.CopilotTurns, now);
         PruneTurns(state, now);
         byte[] next;
         try

@@ -23,10 +23,10 @@
 运行前先校验下载。每个 Release 都带 `AskKey-<version>.sha256`：
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.5.exe
+Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.6.exe
 ```
 
-把结果和 `AskKey-1.0.5.sha256` 里对应的一行比对；MSI 的校验值也在同一个文件里。
+把结果和 `AskKey-1.0.6.sha256` 里对应的一行比对；MSI 的校验值也在同一个文件里。
 
 升级直接用新版安装包覆盖安装即可。Windows Installer 会原地替换应用和 Guard，已保存的凭据不受影响。
 
@@ -42,7 +42,13 @@ Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.5.exe
 
 ## Agent 接入
 
-应用内置 Claude Code、Codex、Cursor 和 Grok CLI 的接入：打开 **Agent 接入**，勾选客户端并确认即可。它会添加请旨这个 MCP 服务、保留你原有的客户端配置，并在报告连接成功前校验 Helper 和 Broker。
+应用内置 **Claude Code**、**Codex**、**Cursor**、**Grok CLI**、**GitHub Copilot**、**Antigravity** 和 **OpenCode** 的接入：打开 **Agent 接入**，选择客户端并确认即可。它会添加请旨这个 MCP 服务、保留你原有的客户端配置和其他服务，并在报告连接成功前校验 Helper 和 Broker。
+
+- **GitHub Copilot：** 需要 Copilot CLI 1.0.122 或更高版本，或 VS Code 1.143 或更高版本。请旨修改 `~/.copilot/mcp-config.json`，并在 `~/.copilot/hooks/askkey-discovery.json` 安装 PowerShell 凭证发现钩子。
+- **Antigravity：** 需要 `agy` 1.5.25 或更高版本（或受支持的 Antigravity 应用）。请旨修改 `~/.gemini/config/mcp_config.json`，在 `~/.gemini/config/hooks.json` 中加入自己的 `askkey-discovery` 提醒，不替换其他钩子。
+- **OpenCode：** 需要 1.19.6 或更高版本。请旨修改全局 `opencode.json` 或 `opencode.jsonc`（两者都不存在时新建 `opencode.json`）。OpenCode 没有 SSH 提醒钩子，因此只连接 MCP 服务器。
+
+低于上述已验证版本门槛的旧客户端会被标记为不支持，配置保持原样。Copilot 和 Antigravity 中获批的命令会在客户端沙箱之外运行。
 
 任意 MCP stdio 客户端也可以手动配置：
 

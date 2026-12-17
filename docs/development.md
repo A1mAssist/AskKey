@@ -20,7 +20,7 @@ day-to-day use, see [README](../README.md).
 | `src\AskKey.Broker` | Local approval, policy and delivery broker |
 | `src\AskKey.Vault` | Encrypted credential store and key management |
 | `src\AskKey.Helper` | `askkey.exe` MCP helper and command wrapper |
-| `src\AskKey.Integrations` | Codex, Claude Code, Cursor and Grok client setup |
+| `src\AskKey.Integrations` | MCP and discovery-hook setup for Claude Code, Codex, Cursor, Grok, GitHub Copilot, Antigravity and OpenCode |
 | `src\AskKey.System` | Restricted process and Windows runtime integration |
 | `src\AskKey.Build` | Release tool: helper manifest, publish, signing and packaging |
 | `src\installer` | WiX bundle, Guard MSI and installer text |

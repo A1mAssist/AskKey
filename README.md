@@ -23,10 +23,10 @@ Download `AskKeySetup-<version>.exe` from [Releases](https://github.com/A1mAssis
 Verify the download first. Every release ships `AskKey-<version>.sha256`:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.5.exe
+Get-FileHash -Algorithm SHA256 .\AskKeySetup-1.0.6.exe
 ```
 
-Compare it with the matching line in `AskKey-1.0.5.sha256`. The MSI checksums are in the same file.
+Compare it with the matching line in `AskKey-1.0.6.sha256`. The MSI checksums are in the same file.
 
 To upgrade, run the newer setup over the existing install. Windows Installer replaces both packages in place and your credentials are untouched.
 
@@ -42,7 +42,13 @@ Once you unlock, read approvals inside the session window you chose in Settings 
 
 ## Connect an agent
 
-The app configures Claude Code, Codex, Cursor and Grok CLI for you: open **Agent access**, tick the client, confirm. It adds Ask Key as an MCP server, keeps your existing client settings, and checks the helper and Broker before reporting the client as connected.
+The app configures **Claude Code**, **Codex**, **Cursor**, **Grok CLI**, **GitHub Copilot**, **Antigravity** and **OpenCode** for you: open **Agent access**, select the client, and confirm. It adds Ask Key as an MCP server, keeps your existing client settings and unrelated servers, and checks the helper and Broker before reporting the client as connected.
+
+- **GitHub Copilot:** Copilot CLI 1.0.122 or later, or VS Code 1.143 or later. Ask Key edits `~/.copilot/mcp-config.json` and installs the PowerShell discovery hook in `~/.copilot/hooks/askkey-discovery.json`.
+- **Antigravity:** `agy` 1.5.25 or later (or a supported Antigravity app). Ask Key edits `~/.gemini/config/mcp_config.json` and adds its own `askkey-discovery` reminder in `~/.gemini/config/hooks.json` without replacing other hooks.
+- **OpenCode:** 1.19.6 or later. Ask Key edits the global `opencode.json` or `opencode.jsonc` (creating `opencode.json` when neither exists). OpenCode has no SSH reminder hook; only its MCP server is configured.
+
+Older client versions below these verified floors are reported as unsupported rather than modified. For Copilot and Antigravity, approved commands run outside the client's sandbox.
 
 Any MCP stdio client works manually:
 

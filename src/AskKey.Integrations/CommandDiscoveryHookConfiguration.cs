@@ -414,7 +414,8 @@ public sealed class CommandDiscoveryHookConfiguration
         return Format switch
         {
             CommandDiscoveryHookFormat.ClaudeMerged => ClaudeDefinition(root),
-            CommandDiscoveryHookFormat.GrokOwned => GrokDefinition(root),
+            CommandDiscoveryHookFormat.GrokOwned or CommandDiscoveryHookFormat.CopilotOwned => OwnedDefinition(root),
+            CommandDiscoveryHookFormat.AntigravityMember => AntigravityDefinition(root),
             _ => CursorDefinition(root),
         };
     }
@@ -458,7 +459,7 @@ public sealed class CommandDiscoveryHookConfiguration
             Serialize(root, CommandDiscoveryHookConfigurationError.InvalidExpectedHooks));
     }
 
-    private Definition GrokDefinition(JsonObject root)
+    private Definition OwnedDefinition(JsonObject root)
     {
         var commands = AllCommands(root);
         if (commands.Count == 0)
@@ -467,6 +468,26 @@ public sealed class CommandDiscoveryHookConfiguration
         }
         return new Definition(root, new Dictionary<string, JsonArray>(StringComparer.Ordinal),
             commands.ToArray(), Serialize(root, CommandDiscoveryHookConfigurationError.InvalidExpectedHooks));
+    }
+
+    private Definition AntigravityDefinition(JsonObject root)
+    {
+        if (root.Count != 1
+            || root["askkey-discovery"] is not JsonObject member
+            || member.Count != 1
+            || member["SessionStart"] is not JsonArray handlers
+            || handlers.Count != 1
+            || handlers[0] is not JsonObject handler
+            || handler["type"]?.GetValue<string>() != "command"
+            || handler["command"]?.GetValue<string>() is not { Length: > 0 })
+        {
+            throw Error(CommandDiscoveryHookConfigurationError.InvalidExpectedHooks);
+        }
+        var commands = AllCommands(root);
+        if (commands.Count == 0) throw Error(CommandDiscoveryHookConfigurationError.InvalidExpectedHooks);
+        return new Definition(
+            root, new Dictionary<string, JsonArray>(StringComparer.Ordinal), commands.ToArray(),
+            Serialize(root, CommandDiscoveryHookConfigurationError.InvalidExpectedHooks));
     }
 
     private Definition CursorDefinition(JsonObject root)
@@ -505,11 +526,12 @@ public sealed class CommandDiscoveryHookConfiguration
     private CommandDiscoveryHookPlan MakePlan(Snapshot? snapshot, Definition definition) => Format switch
     {
         CommandDiscoveryHookFormat.ClaudeMerged => ClaudePlan(snapshot, definition),
-        CommandDiscoveryHookFormat.GrokOwned => GrokPlan(snapshot, definition),
+        CommandDiscoveryHookFormat.GrokOwned or CommandDiscoveryHookFormat.CopilotOwned => OwnedPlan(snapshot, definition),
+        CommandDiscoveryHookFormat.AntigravityMember => AntigravityPlan(snapshot, definition),
         _ => CursorPlan(snapshot, definition),
     };
 
-    private CommandDiscoveryHookPlan GrokPlan(Snapshot? snapshot, Definition definition)
+    private CommandDiscoveryHookPlan OwnedPlan(Snapshot? snapshot, Definition definition)
     {
         if (snapshot is not null)
         {
@@ -522,8 +544,78 @@ public sealed class CommandDiscoveryHookConfiguration
             throw Error(CommandDiscoveryHookConfigurationError.OwnedFileConflict);
         }
         return new CommandDiscoveryHookPlan(
-            null, definition.Canonical, true, "Add Ask Key's Grok discovery command hook.",
+            null, definition.Canonical, true, $"Add Ask Key's {Format.DisplayName()} discovery command hook.",
             Format, null, WindowsFileSecurity.PrivateMode);
+    }
+
+    private CommandDiscoveryHookPlan AntigravityPlan(Snapshot? snapshot, Definition definition)
+    {
+        const string ownName = "askkey-discovery";
+        if (snapshot is null)
+        {
+            return new CommandDiscoveryHookPlan(
+                null, definition.Canonical, true, "Add Ask Key's Antigravity discovery reminder.",
+                Format, null, WindowsFileSecurity.PrivateMode);
+        }
+        var existing = ParseObject(snapshot.Bytes, CommandDiscoveryHookConfigurationError.InvalidHooksFile);
+        var knownEvents = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop",
+        };
+        JsonObject? own = null;
+        foreach (var (name, value) in existing)
+        {
+            if (value is JsonObject fields)
+            {
+                foreach (var (eventName, eventValue) in fields)
+                {
+                    if (knownEvents.Contains(eventName) && eventValue is not JsonArray)
+                    {
+                        throw Error(CommandDiscoveryHookConfigurationError.InvalidHooksFile);
+                    }
+                }
+            }
+            if (name == ownName)
+            {
+                own = value as JsonObject;
+                continue;
+            }
+            if (AllCommands(value).Any(command =>
+                    definition.Commands.Contains(command, StringComparer.Ordinal)
+                    || (command.Contains("askkey", StringComparison.OrdinalIgnoreCase)
+                        && command.Contains("hook antigravity", StringComparison.OrdinalIgnoreCase))))
+            {
+                throw Error(CommandDiscoveryHookConfigurationError.MultipleExpectedHooks);
+            }
+        }
+        if (own is null && existing.ContainsKey(ownName))
+        {
+            throw Error(CommandDiscoveryHookConfigurationError.CustomHookMismatch);
+        }
+        if (own is not null)
+        {
+            var effective = new JsonObject();
+            foreach (var (key, value) in own)
+            {
+                if (key == "enabled" && value is JsonValue flag
+                    && flag.TryGetValue<bool>(out var enabled) && enabled) continue;
+                effective[key] = value?.DeepClone();
+            }
+            var expectedMember = definition.Root[ownName] as JsonObject
+                ?? throw Error(CommandDiscoveryHookConfigurationError.InvalidExpectedHooks);
+            if (JsonEqual(effective, expectedMember)) return NoChange(snapshot);
+            throw Error(CommandDiscoveryHookConfigurationError.CustomHookMismatch);
+        }
+        JsoncEditor editor;
+        try { editor = JsoncEditor.Parse(snapshot.Bytes, allowJsonc: false); }
+        catch (JsonException) { throw Error(CommandDiscoveryHookConfigurationError.InvalidHooksFile); }
+        var after = editor.SetObjectMember(
+            Array.Empty<string>(), ownName,
+            Serialize(definition.Root[ownName]?.DeepClone(), CommandDiscoveryHookConfigurationError.InvalidExpectedHooks));
+        if (after.Length > MaximumHooksBytes) throw Error(CommandDiscoveryHookConfigurationError.FileTooLarge);
+        return new CommandDiscoveryHookPlan(
+            snapshot.Bytes, after, true, "Add Ask Key's Antigravity discovery reminder.",
+            Format, snapshot.Mode, snapshot.Mode);
     }
 
     private CommandDiscoveryHookPlan CursorPlan(Snapshot? snapshot, Definition definition)
@@ -794,12 +886,16 @@ public sealed class CommandDiscoveryHookConfiguration
                 _ = CommandHookJson.Parse(bytes);
                 return ClaudeMatches(existing, definition).Count == definition.Groups.Count;
             case CommandDiscoveryHookFormat.GrokOwned:
+            case CommandDiscoveryHookFormat.CopilotOwned:
                 if (JsonEqual(existing, definition.Root)) return true;
                 if (ContainsOwnLike(existing, definition.Commands))
                 {
                     throw Error(CommandDiscoveryHookConfigurationError.CustomHookMismatch);
                 }
                 throw Error(CommandDiscoveryHookConfigurationError.OwnedFileConflict);
+            case CommandDiscoveryHookFormat.AntigravityMember:
+                return !AntigravityPlan(
+                    new Snapshot(bytes, WindowsFileSecurity.ModeForFile(HooksPath)), definition).Changed;
             default:
                 var found = CursorMatches(existing, definition);
                 ValidateMatches(found, definition.Groups);
@@ -915,6 +1011,8 @@ public sealed class CommandDiscoveryHookConfiguration
     {
         var values = new List<string>();
         if (group["command"]?.GetValue<string>() is { Length: > 0 } command) values.Add(command);
+        if (group["powershell"]?.GetValue<string>() is { Length: > 0 } powershell) values.Add(powershell);
+        if (group["bash"]?.GetValue<string>() is { Length: > 0 } bash) values.Add(bash);
         if (group["hooks"] is JsonArray handlers)
         {
             foreach (var handler in handlers)
@@ -935,7 +1033,10 @@ public sealed class CommandDiscoveryHookConfiguration
         switch (value)
         {
             case JsonObject obj:
-                if (obj["command"]?.GetValue<string>() is { } command) values.Add(command);
+                foreach (var key in new[] { "command", "powershell", "bash" })
+                {
+                    if (obj[key]?.GetValue<string>() is { } command) values.Add(command);
+                }
                 foreach (var (_, child) in obj) values.AddRange(AllCommands(child));
                 break;
             case JsonArray array:

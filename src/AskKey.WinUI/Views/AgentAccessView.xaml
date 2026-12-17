@@ -102,6 +102,49 @@
             </Grid>
 
             <Border Height="1" Background="{ThemeResource LineBrush}"/>
+
+            <Grid Margin="16,14">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+              <Border Width="32" Height="32" CornerRadius="8" Background="{ThemeResource AccentSoftBrush}" VerticalAlignment="Center">
+                <Path Style="{StaticResource AgentIconStyle}" Data="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.45 7.45 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+              </Border>
+              <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
+                <TextBlock local:Loc.Key="GitHub Copilot" Style="{StaticResource HeadlineStyle}" FontSize="13"/>
+                <TextBlock x:Name="CopilotDetailText" local:Loc.Key="MCP server and credential discovery" Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"/>
+              </StackPanel>
+              <TextBlock x:Name="CopilotStatusText" local:Loc.Key="Not checked" Grid.Column="2" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+              <Button x:Name="CopilotButton" local:Loc.Key="Connect" Grid.Column="3" Style="{StaticResource SecondaryButtonStyle}" VerticalAlignment="Center" Click="ConnectCopilot_Click"/>
+            </Grid>
+            <Border Height="1" Background="{ThemeResource LineBrush}"/>
+
+            <Grid Margin="16,14">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+              <Border Width="32" Height="32" CornerRadius="8" Background="{ThemeResource AccentSoftBrush}" VerticalAlignment="Center">
+                <Path Style="{StaticResource AgentIconStyle}" Data="M12 1.5 2 21h4.2l1.8-3.8h8l1.8 3.8H22L12 1.5Zm0 8 2.5 5.2h-5L12 9.5Z" />
+              </Border>
+              <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
+                <TextBlock local:Loc.Key="Antigravity" Style="{StaticResource HeadlineStyle}" FontSize="13"/>
+                <TextBlock x:Name="AntigravityDetailText" local:Loc.Key="MCP server and credential discovery" Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"/>
+              </StackPanel>
+              <TextBlock x:Name="AntigravityStatusText" local:Loc.Key="Not checked" Grid.Column="2" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+              <Button x:Name="AntigravityButton" local:Loc.Key="Connect" Grid.Column="3" Style="{StaticResource SecondaryButtonStyle}" VerticalAlignment="Center" Click="ConnectAntigravity_Click"/>
+            </Grid>
+            <Border Height="1" Background="{ThemeResource LineBrush}"/>
+
+            <Grid Margin="16,14">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+              <Border Width="32" Height="32" CornerRadius="8" Background="{ThemeResource AccentSoftBrush}" VerticalAlignment="Center">
+                <Path Style="{StaticResource AgentIconStyle}" Data="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 4v10h12V7H6Zm2.2 2.2 2.3 2.8-2.3 2.8 1.3 1.1 3.1-3.9-3.1-3.9-1.3 1.1ZM11.5 14h4v-1.6h-4V14Z" />
+              </Border>
+              <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
+                <TextBlock local:Loc.Key="OpenCode" Style="{StaticResource HeadlineStyle}" FontSize="13"/>
+                <TextBlock x:Name="OpenCodeDetailText" local:Loc.Key="MCP server only; no SSH reminder" Style="{StaticResource CaptionTextStyle}" Margin="0,2,0,0"/>
+              </StackPanel>
+              <TextBlock x:Name="OpenCodeStatusText" local:Loc.Key="Not checked" Grid.Column="2" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+              <Button x:Name="OpenCodeButton" local:Loc.Key="Connect" Grid.Column="3" Style="{StaticResource SecondaryButtonStyle}" VerticalAlignment="Center" Click="ConnectOpenCode_Click"/>
+            </Grid>
+
+            <Border Height="1" Background="{ThemeResource LineBrush}"/>
             <Grid Margin="16,14">
               <TextBlock local:Loc.Key="Restart an open client after connecting." Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center"/>
               <Button local:Loc.Key="Check connections" Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Right" Click="CheckConnections_Click"/>

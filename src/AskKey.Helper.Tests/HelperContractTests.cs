@@ -197,6 +197,6 @@ public sealed class HelperContractTests
         var node = JsonNode.Parse(result.StandardOutput)!.AsObject();
         Assert.Equal(1, node["protocolVersion"]!.GetValue<int>());
         var clients = node["clients"]!.AsArray().Select(value => value!.GetValue<string>()).ToArray();
-        Assert.Equal(new[] { "cursor", "grok", "claude", "codex" }, clients);
+        Assert.Equal(new[] { "cursor", "grok", "claude", "codex", "copilot", "antigravity" }, clients);
     }
 }

@@ -5,6 +5,8 @@ public enum CommandDiscoveryHookFormat
     CursorMerged,
     GrokOwned,
     ClaudeMerged,
+    CopilotOwned,
+    AntigravityMember,
 }
 
 public static class CommandDiscoveryHookFormatExtensions
@@ -13,14 +15,18 @@ public static class CommandDiscoveryHookFormatExtensions
     {
         CommandDiscoveryHookFormat.CursorMerged => "Cursor",
         CommandDiscoveryHookFormat.GrokOwned => "Grok",
-        _ => "Claude Code",
+        CommandDiscoveryHookFormat.ClaudeMerged => "Claude Code",
+        CommandDiscoveryHookFormat.CopilotOwned => "GitHub Copilot",
+        _ => "Antigravity",
     };
 
     public static string InvocationMarker(this CommandDiscoveryHookFormat format) => format switch
     {
         CommandDiscoveryHookFormat.CursorMerged => "hook cursor",
         CommandDiscoveryHookFormat.GrokOwned => "hook grok",
-        _ => "hook claude",
+        CommandDiscoveryHookFormat.ClaudeMerged => "hook claude",
+        CommandDiscoveryHookFormat.CopilotOwned => "hook copilot",
+        _ => "hook antigravity",
     };
 }
 
@@ -106,7 +112,7 @@ public sealed class CommandDiscoveryHookConfigurationException : Exception
         CommandDiscoveryHookConfigurationError.MultipleExpectedHooks => "Multiple Ask Key command hooks were found.",
         CommandDiscoveryHookConfigurationError.CustomHookMismatch => "An Ask Key command hook has been customized.",
         CommandDiscoveryHookConfigurationError.UntrustedHelper => "The Ask Key helper is not trusted, so Ask Key cannot verify it.",
-        CommandDiscoveryHookConfigurationError.OwnedFileConflict => "The Grok command-hook file contains unknown settings.",
+        CommandDiscoveryHookConfigurationError.OwnedFileConflict => "The client command-hook file contains unknown settings.",
         CommandDiscoveryHookConfigurationError.ConcurrentModification => "The command-hook file changed after review.",
         CommandDiscoveryHookConfigurationError.BackupFailed => "The command-hook backup failed.",
         CommandDiscoveryHookConfigurationError.WriteFailed => "The command hook could not be written.",
@@ -119,6 +125,8 @@ public enum CommandDiscoveryClient
     Cursor,
     Grok,
     Claude,
+    Copilot,
+    Antigravity,
 }
 
 public static class CommandDiscoveryIntegration
@@ -127,21 +135,27 @@ public static class CommandDiscoveryIntegration
     {
         CommandDiscoveryClient.Cursor => Path.Combine(home, ".cursor", "hooks.json"),
         CommandDiscoveryClient.Grok => Path.Combine(home, ".grok", "hooks", "askkey-discovery.json"),
-        _ => Path.Combine(home, ".claude", "settings.json"),
+        CommandDiscoveryClient.Claude => Path.Combine(home, ".claude", "settings.json"),
+        CommandDiscoveryClient.Copilot => Path.Combine(home, ".copilot", "hooks", "askkey-discovery.json"),
+        _ => Path.Combine(home, ".gemini", "config", "hooks.json"),
     };
 
     public static CommandDiscoveryHookFormat Format(this CommandDiscoveryClient client) => client switch
     {
         CommandDiscoveryClient.Cursor => CommandDiscoveryHookFormat.CursorMerged,
         CommandDiscoveryClient.Grok => CommandDiscoveryHookFormat.GrokOwned,
-        _ => CommandDiscoveryHookFormat.ClaudeMerged,
+        CommandDiscoveryClient.Claude => CommandDiscoveryHookFormat.ClaudeMerged,
+        CommandDiscoveryClient.Copilot => CommandDiscoveryHookFormat.CopilotOwned,
+        _ => CommandDiscoveryHookFormat.AntigravityMember,
     };
 
     private static string RawValue(this CommandDiscoveryClient client) => client switch
     {
         CommandDiscoveryClient.Cursor => "cursor",
         CommandDiscoveryClient.Grok => "grok",
-        _ => "claude",
+        CommandDiscoveryClient.Claude => "claude",
+        CommandDiscoveryClient.Copilot => "copilot",
+        _ => "antigravity",
     };
 
     /// <summary>Definitions contain only a quoted helper path and a client selector.
@@ -149,14 +163,14 @@ public static class CommandDiscoveryIntegration
     public static byte[] Definition(this CommandDiscoveryClient client, string helper)
     {
         // Windows has no POSIX shell; quote for the command line the client parses.
-        var command = "\"" + helper.Replace("\"", "\\\"") + "\" hook " + client.RawValue();
+        var plainCommand = "\"" + helper.Replace("\"", "\\\"") + "\" hook " + client.RawValue();
         object root;
         switch (client)
         {
             case CommandDiscoveryClient.Cursor:
                 var cursorHandler = new Dictionary<string, object>
                 {
-                    ["command"] = command,
+                    ["command"] = plainCommand,
                     ["timeout"] = 3,
                     ["matcher"] = "Shell|MCP:.*",
                 };
@@ -175,7 +189,7 @@ public static class CommandDiscoveryIntegration
                 var grokHandler = new Dictionary<string, object>
                 {
                     ["type"] = "command",
-                    ["command"] = command,
+                    ["command"] = plainCommand,
                     ["timeout"] = 3,
                 };
                 var grokTool = new Dictionary<string, object>
@@ -198,7 +212,7 @@ public static class CommandDiscoveryIntegration
                 var claudeHandler = new Dictionary<string, object>
                 {
                     ["type"] = "command",
-                    ["command"] = command,
+                    ["command"] = plainCommand,
                     ["timeout"] = 3,
                 };
                 var claudeGroup = new Dictionary<string, object>
@@ -217,8 +231,59 @@ public static class CommandDiscoveryIntegration
                     },
                 };
                 break;
+            case CommandDiscoveryClient.Copilot:
+                var script = GuardedPowerShell(helper, "copilot");
+                var promptHandler = new Dictionary<string, object>
+                {
+                    ["type"] = "command",
+                    ["powershell"] = script,
+                    ["timeoutSec"] = 3,
+                };
+                var toolHandler = new Dictionary<string, object>
+                {
+                    ["type"] = "command",
+                    ["powershell"] = script,
+                    ["timeoutSec"] = 3,
+                    ["matcher"] = "^(bash|askkey[-/]list_credentials)$",
+                };
+                root = new Dictionary<string, object>
+                {
+                    ["version"] = 1,
+                    ["hooks"] = new Dictionary<string, object>
+                    {
+                        ["userPromptSubmitted"] = new[] { promptHandler },
+                        ["preToolUse"] = new[] { toolHandler },
+                        ["postToolUse"] = new[] { toolHandler },
+                        ["postToolUseFailure"] = new[] { toolHandler },
+                    },
+                };
+                break;
+            case CommandDiscoveryClient.Antigravity:
+                var guarded = "powershell.exe -NoProfile -NonInteractive -Command \"" +
+                    GuardedPowerShell(helper, "antigravity") + "\"";
+                var antigravityHandler = new Dictionary<string, object>
+                {
+                    ["type"] = "command",
+                    ["command"] = guarded,
+                    ["timeout"] = 10,
+                };
+                root = new Dictionary<string, object>
+                {
+                    ["askkey-discovery"] = new Dictionary<string, object>
+                    {
+                        ["SessionStart"] = new[] { antigravityHandler },
+                    },
+                };
+                break;
         }
         return CommandHookJson.Serialize(root);
+    }
+
+    private static string GuardedPowerShell(string helper, string selector)
+    {
+        var path = helper.Replace("'", "''");
+        return "$h = '" + path + "'; if (Test-Path -LiteralPath $h -PathType Leaf) { & $h hook "
+            + selector + " 2>$null }; exit 0";
     }
 
     public static CommandDiscoveryHookConfiguration Configuration(
