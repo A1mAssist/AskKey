@@ -162,8 +162,9 @@ public sealed partial class Vault : IDisposable
     {
         lock (_lifecycleLock)
         {
-            RecoverInterruptedLocalErase();
             OpenBootstrappedLibrary(_configuration, passphrase);
+            RecoverLocalEraseAfterUnlock();
+            if (IsLocked) OpenBootstrappedLibrary(_configuration, passphrase);
         }
     }
 
@@ -535,12 +536,15 @@ public sealed partial class Vault : IDisposable
 
     internal void FinishLocalErase()
     {
+        byte[]? key;
         lock (_stateLock)
         {
+            key = _key;
             _key = null;
             _managementSessionExpiresAt = null;
             _store = null;
         }
+        if (key is not null) CryptographicOperations.ZeroMemory(key);
     }
 
     public void Dispose()

@@ -294,7 +294,7 @@ public sealed partial class Vault
             var snapshot = new AgentOrganizationSnapshot
             {
                 Records = Store.FetchAllCredentialsIncludingRecycled(),
-                StoredGroups = VaultGroups.StoredGroups(Store.ConfigValue(VaultGroups.ConfigKey), key),
+                StoredGroups = Store.StoredCredentialGroups(key),
             };
             var assignments = snapshot.Assignments(key);
             var names = new HashSet<string>(snapshot.StoredGroups, StringComparer.Ordinal);

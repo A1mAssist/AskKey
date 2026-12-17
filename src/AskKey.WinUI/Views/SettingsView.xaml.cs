@@ -179,6 +179,8 @@ public partial class SettingsView : UserControl
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
                 HelloUnlockToggle, Loc.T("Windows Hello unlock"));
             DataFolderText.Text = VaultConfiguration.Default.LocalApplicationDataDirectory;
+            EraseRecoveryPanel.Visibility = _host.Vault.HasUnverifiedLocalEraseJournal ? Visibility.Visible : Visibility.Collapsed;
+            LegacyGroupsPanel.Visibility = _host.NeedsLegacyGroupRecovery ? Visibility.Visible : Visibility.Collapsed;
             EraseConfirmPanel.Visibility = Visibility.Collapsed;
             EraseWordBox.Text = "";
             EraseFailureText.Visibility = Visibility.Collapsed;
@@ -409,6 +411,15 @@ public partial class SettingsView : UserControl
             _host.ShowError(error.Message);
         }
     }
+
+    private void KeepLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        try { _host.KeepLocalLibrary(); }
+        catch (Exception error) { _host.ShowError(error.Message); }
+    }
+
+    private async void ReviewLegacyGroups_Click(object sender, RoutedEventArgs e)
+        => await _host.ReviewLegacyCredentialGroupsAsync();
 
     private void Erase_Click(object sender, RoutedEventArgs e)
     {

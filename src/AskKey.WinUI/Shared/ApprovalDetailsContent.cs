@@ -22,13 +22,28 @@ internal static class ApprovalDetailsContent
         Removed,
     }
 
-    private sealed record ComponentChange(string Name, ChangeKind Kind);
+    private sealed record ComponentChange(string Name, ChangeKind Kind,
+        BrokerCredentialComponentSummary? Before = null, BrokerCredentialComponentSummary? After = null)
+    {
+        public bool ChangesSettings => Before is not null && After is not null
+            && (Before.Delivery != After.Delivery || Before.Masked != After.Masked || Before.Name != After.Name);
+    }
+
+    public static bool CanApprove(BrokerApprovalOperation operation, BrokerCredentialWriteSummary? write,
+        BrokerOrganizationSummary? organization, BrokerFileWriteSummary? file) => operation switch
+    {
+        BrokerApprovalOperation.Read => true,
+        BrokerApprovalOperation.Organize => organization is not null,
+        BrokerApprovalOperation.Create or BrokerApprovalOperation.Modify or BrokerApprovalOperation.Delete
+            => write?.Operation == operation || file?.Operation == operation,
+        _ => false,
+    };
 
     public static string Title(BrokerPendingApproval pending, BrokerCredentialWriteSummary? write = null)
     {
         var request = pending.Request;
         var requester = Requester(request);
-        var credential = pending.DisplayCredentialName;
+        var credential = ApprovalText.Escape(pending.DisplayCredentialName);
         return request.Operation switch
         {
             BrokerApprovalOperation.Read => Loc.F("“{0}” wants to use “{1}”", requester, credential),
@@ -49,7 +64,7 @@ internal static class ApprovalDetailsContent
 
         var replaced = ModifiedComponents(write)
             .Where(change => change.Kind == ChangeKind.Replaced)
-            .Select(change => change.Name)
+            .Select(change => ApprovalText.Escape(change.Name))
             .ToList();
         if (replaced.Count < write.After.Count)
         {
@@ -70,7 +85,7 @@ internal static class ApprovalDetailsContent
         {
             BrokerApprovalOperation.Read => null,
             BrokerApprovalOperation.Create => write?.AfterGroup is { } group
-                ? Loc.F(write.CreatesGroup ? "In the new group “{0}”" : "In the group “{0}”", group)
+                ? Loc.F(write.CreatesGroup ? "In the new group “{0}”" : "In the group “{0}”", ApprovalText.Escape(group))
                 : Loc.T("Create a new credential."),
             BrokerApprovalOperation.Modify => IsValueOnlyModify(write)
                 ? Loc.T(ModifiedComponents(write!).Count(change => change.Kind == ChangeKind.Replaced) == 1
@@ -159,10 +174,10 @@ internal static class ApprovalDetailsContent
         {
             new(Loc.T("Requested by"), Loc.F("{0} (not verified)", Requester(request))),
         };
-        if (!string.IsNullOrWhiteSpace(request.CallerPurpose))
+        if (ApprovalText.Declared(request.CallerPurpose, 1024) is { } purpose)
         {
             rows.Add(new ApprovalDetailRow(Loc.T("Purpose"),
-                Loc.F("{0} (not verified)", request.CallerPurpose)));
+                Loc.F("{0} (not verified)", purpose)));
         }
 
         switch (request.Operation)
@@ -237,7 +252,7 @@ internal static class ApprovalDetailsContent
             return false;
         }
         var changes = ModifiedComponents(summary);
-        return changes.Count > 0 && changes.All(change => change.Kind == ChangeKind.Replaced);
+        return changes.Count > 0 && changes.All(change => change.Kind == ChangeKind.Replaced && !change.ChangesSettings);
     }
 
     public static bool IsDestructive(BrokerApprovalOperation operation,
@@ -262,7 +277,7 @@ internal static class ApprovalDetailsContent
     {
         yield return new ApprovalDetailRow(Loc.T("Operation"), OperationLabel(file.Operation));
         yield return new ApprovalDetailRow(Loc.T("File"),
-            Loc.F("{0} · {1}", file.OriginalFilename, FormatBytes(file.ByteCount)));
+            Loc.F("{0} · {1}", ApprovalText.Escape(file.OriginalFilename), FormatBytes(file.ByteCount)));
         yield return new ApprovalDetailRow(Loc.T("Digest"), Short(file.Digest), Code: true);
         if (file.PreviousDigest is { } previous)
         {
@@ -284,7 +299,7 @@ internal static class ApprovalDetailsContent
             yield return new ApprovalDetailRow(Loc.T("Contents"), ComponentList(write.After));
             if (!string.IsNullOrWhiteSpace(write.AfterUsageInstructions))
             {
-                yield return new ApprovalDetailRow(Loc.T("Instructions"), write.AfterUsageInstructions);
+                yield return new ApprovalDetailRow(Loc.T("Instructions"), ApprovalText.Escape(write.AfterUsageInstructions, instructions: true));
             }
             yield return new ApprovalDetailRow(Loc.T("Group"), GroupValue(write.AfterGroup, write.CreatesGroup));
             yield break;
@@ -294,7 +309,7 @@ internal static class ApprovalDetailsContent
         if (changes.Count > 0)
         {
             yield return new ApprovalDetailRow(Loc.T("Changes"), string.Join("\n",
-                changes.Select(change => Loc.F("{0} · {1}", change.Name, ChangeText(change.Kind)))));
+                changes.Select(ChangeDescription)));
         }
 
         var beforeInstructions = write.BeforeUsageInstructions ?? "";
@@ -302,7 +317,8 @@ internal static class ApprovalDetailsContent
         if (!string.Equals(beforeInstructions, afterInstructions, StringComparison.Ordinal))
         {
             yield return new ApprovalDetailRow(Loc.T("Instructions"),
-                Loc.F("Before:\n{0}\n\nAfter:\n{1}", beforeInstructions, afterInstructions));
+                Loc.F("Before:\n{0}\n\nAfter:\n{1}", ApprovalText.Escape(beforeInstructions, instructions: true),
+                    ApprovalText.Escape(afterInstructions, instructions: true)));
         }
 
         if (!string.Equals(write.BeforeGroup, write.AfterGroup, StringComparison.Ordinal))
@@ -316,17 +332,16 @@ internal static class ApprovalDetailsContent
     private static List<ComponentChange> ModifiedComponents(BrokerCredentialWriteSummary write)
     {
         var before = write.Before
-            .GroupBy(component => component.Name, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var afterNames = new HashSet<string>(write.After.Select(component => component.Name),
-            StringComparer.OrdinalIgnoreCase);
+            .GroupBy(component => MatchKey(component.Name))
+            .ToDictionary(group => group.Key, group => group.First());
+        var afterNames = write.After.Select(component => MatchKey(component.Name)).ToHashSet();
         var changes = new List<ComponentChange>();
 
         foreach (var current in write.After)
         {
-            if (!before.TryGetValue(current.Name, out var previous))
+            if (!before.TryGetValue(MatchKey(current.Name), out var previous))
             {
-                changes.Add(new ComponentChange(current.Name, ChangeKind.New));
+                changes.Add(new ComponentChange(current.Name, ChangeKind.New, After: current));
                 continue;
             }
 
@@ -339,18 +354,38 @@ internal static class ApprovalDetailsContent
                     : ChangeKind.Unchanged;
             if (kind != ChangeKind.Unchanged)
             {
-                changes.Add(new ComponentChange(current.Name, kind));
+                changes.Add(new ComponentChange(current.Name, kind, previous, current));
             }
         }
 
         foreach (var previous in write.Before)
         {
-            if (!afterNames.Contains(previous.Name))
+            if (!afterNames.Contains(MatchKey(previous.Name)))
             {
-                changes.Add(new ComponentChange(previous.Name, ChangeKind.Removed));
+                changes.Add(new ComponentChange(previous.Name, ChangeKind.Removed, Before: previous));
             }
         }
         return changes;
+    }
+
+    private static string MatchKey(string name) => CredentialName.Normalized(name.Trim());
+
+    private static string ChangeDescription(ComponentChange change)
+    {
+        var lines = new List<string> { Loc.F("{0} · {1}", ApprovalText.Escape(change.Name), ChangeText(change.Kind)) };
+        if (change.Before is { } before && change.After is { } after)
+        {
+            if (before.Delivery != after.Delivery)
+                lines.Add(Loc.F("Delivery: {0} → {1}", DeliveryText(before.Delivery), DeliveryText(after.Delivery)));
+            if (before.Masked != after.Masked)
+                lines.Add(Loc.F("Masking: {0} → {1}", MaskingText(before.Masked), MaskingText(after.Masked)));
+        }
+        else if (change.After is { } added)
+        {
+            lines.Add(DeliveryText(added.Delivery));
+            lines.Add(Loc.F("Masking: {0}", MaskingText(added.Masked)));
+        }
+        return string.Join("\n", lines);
     }
 
     private static IEnumerable<ApprovalDetailRow> OrganizationRows(BrokerOrganizationSummary summary,
@@ -426,24 +461,26 @@ internal static class ApprovalDetailsContent
         => components.Count == 0
             ? Loc.T("No contents.")
             : string.Join("\n", components.Select(component =>
-                Loc.F("{0} · {1}", component.Name, DeliveryText(component.Delivery))));
+                Loc.F("{0} · {1}", ApprovalText.Escape(component.Name), DeliveryText(component.Delivery))));
 
-    private static string DeliveryText(CredentialComponentDelivery delivery) => delivery.Kind switch
+    internal static string DeliveryText(CredentialComponentDelivery delivery) => delivery.Kind switch
     {
         CredentialDeliveryKind.EnvironmentVariable =>
-            Loc.F("given to programs as environment variable {0}", delivery.Variable ?? ""),
+            Loc.F("given to programs as environment variable {0}", ApprovalText.Escape(delivery.Variable ?? "")),
         CredentialDeliveryKind.TemporaryFile =>
-            Loc.F("given to programs as a temporary file (path in {0})", delivery.Variable ?? ""),
+            Loc.F("given to programs as a temporary file (path in {0})", ApprovalText.Escape(delivery.Variable ?? "")),
         _ => Loc.T("kept in Ask Key only, never given to agents"),
     };
+
+    internal static string MaskingText(bool masked) => Loc.T(masked ? "On" : "Off");
 
     private static string GroupValue(string? group, bool createsGroup)
         => GroupText(group) + (createsGroup ? " " + Loc.T("(new group)") : "");
 
     private static string GroupText(string? group)
-        => "“" + (string.IsNullOrWhiteSpace(group) ? Loc.T("Ungrouped") : group) + "”";
+        => "“" + (string.IsNullOrWhiteSpace(group) ? Loc.T("Ungrouped") : ApprovalText.Escape(group)) + "”";
 
-    private static string Quote(string value) => "“" + value + "”";
+    private static string Quote(string value) => "“" + ApprovalText.Escape(value) + "”";
 
     private static string Members(int count, int hidden)
     {
@@ -452,7 +489,7 @@ internal static class ApprovalDetailsContent
     }
 
     private static string Requester(BrokerApprovalOperationRequest request)
-        => string.IsNullOrWhiteSpace(request.CallerName) ? Loc.T("Local Agent") : request.CallerName;
+        => ApprovalText.Declared(request.CallerName) ?? Loc.T("Local Agent");
 
     private static string OperationLabel(BrokerApprovalOperation operation) => operation switch
     {

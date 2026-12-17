@@ -59,7 +59,7 @@ public sealed partial class Vault
             var key = RequireKey();
             Store.RunTransaction(() =>
             {
-                if (plan.Committed || !ReferenceEquals(key, plan.LibraryKey) || BackupLibraryState() != plan.ExpectedState)
+                if (plan.Committed || !ReferenceEquals(key, plan.LibraryKey) || CredentialLibraryState() != plan.ExpectedState)
                     throw new BackupException(BackupError.LibraryChanged);
                 foreach (var record in plan.Records)
                 {
@@ -71,7 +71,7 @@ public sealed partial class Vault
                 }
                 if (plan.NewGroupCount > 0)
                     Store.SetConfigValueInTransaction(VaultGroups.ConfigKey,
-                        Convert.ToBase64String(VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(plan.Groups), key)));
+                        VaultGroups.Encrypt(plan.Groups, key));
                 return 0;
             });
             plan.Committed = true;
@@ -86,17 +86,18 @@ public sealed partial class Vault
         if (Store.FetchAllCredentialsIncludingRecycled().Count > 0) RequireManagementSession();
     }
 
-    private string BackupLibraryState()
+    private string CredentialLibraryState()
         => JsonSerializer.Serialize(new
         {
             rows = Store.FetchAllCredentialsIncludingRecycled().OrderBy(r => r.Id, StringComparer.Ordinal)
                 .Select(r => new { r.Id, r.AuthenticationTag }),
             groups = Store.ConfigValueInTransaction(VaultGroups.ConfigKey),
+            legacyGroups = Store.ConfigValueInTransaction(VaultGroups.LegacyConfigKey),
         });
 
     private BackupImportPlan PlanBackup(BackupSnapshot snapshot, byte[] key, string renameSuffix)
     {
-        var expectedState = BackupLibraryState();
+        var expectedState = CredentialLibraryState();
         using var current = new BackupSnapshot(CurrentDate, "", CredentialGroupNames(key),
             Store.FetchAllCredentialsIncludingRecycled().Select(r => BackupCredential(r, key)).ToArray());
         var names = current.Credentials.ToDictionary(c => CredentialName.Normalized(c.Name), StringComparer.Ordinal);

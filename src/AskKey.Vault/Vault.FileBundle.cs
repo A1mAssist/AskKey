@@ -377,16 +377,40 @@ public sealed partial class Vault
         return ManagedCredential(prepared, key, includeSecrets: false);
     }
 
+    public CredentialImportReplacementPreview PreviewImportedBundleReplacement(string id)
+    {
+        RequireManagementSession();
+        var key = RequireKey();
+        var record = Store.FetchCredential(id) ?? throw VaultException.Changed();
+        return new(this, key, record.AuthenticationTag!, ManagedCredential(record, key, includeSecrets: false));
+    }
+
     public ManagedTextCredential ReplaceImportedBundleCredential(string id,
         IReadOnlyList<CredentialComponentInput> components, ManagementAuthenticator authenticator)
+        => ReplaceImportedBundleCredential(id, components, authenticator, expected: null);
+
+    public ManagedTextCredential ReplaceImportedBundleCredential(string id,
+        IReadOnlyList<CredentialComponentInput> components, ManagementAuthenticator authenticator,
+        CredentialImportReplacementPreview? expected)
     {
         RequireManagementSession();
         AuthorizeManagement(authenticator, CredentialManagementCopy.ManageReason);
         var key = RequireKey();
-        var validated = CredentialBundleValidator.ValidatedComponents(components);
-        var prepared = PerformCredentialMutation(id, () =>
+        var imported = CredentialBundleValidator.ValidatedComponents(components);
+        var prepared = PerformCredentialMutation(id, () => Store.RunTransaction(() =>
         {
-            var existing = Store.FetchCredential(id) ?? throw VaultException.NotFound(id);
+            RequireManagementSession();
+            var existing = Store.FetchCredential(id)
+                ?? throw (expected is null ? VaultException.NotFound(id) : VaultException.Changed());
+            if (expected is not null && (!ReferenceEquals(expected.Owner, this)
+                || !ReferenceEquals(expected.LibraryKey, key) || expected.Credential.Id != id
+                || existing.AuthenticationTag is null
+                || !CryptographicOperations.FixedTimeEquals(expected.AuthenticationTag, existing.AuthenticationTag)))
+                throw VaultException.Changed();
+            var current = CredentialImportReplacement.ExistingComponents(
+                ManagedCredential(existing, key, includeSecrets: false));
+            var validated = CredentialBundleValidator.ValidatedComponents(
+                CredentialImportReplacement.Components(imported, current));
             existing.EncryptedPayload = VaultCrypto.Encrypt(CredentialComponentsCodec.Encode(validated), key);
             existing.PayloadKind = CredentialPayloadKind.Bundle.WireValue();
             existing.EncryptedEnvironmentVariable = null;
@@ -394,9 +418,9 @@ public sealed partial class Vault
             existing.ByteSize = null;
             existing.ContentDigest = null;
             existing.UpdatedAt = Timestamp(CurrentDate);
-            Store.UpdateCredential(existing);
+            Store.UpdateCredentialInTransaction(existing);
             return existing;
-        });
+        }));
         return ManagedCredential(prepared, key, includeSecrets: false);
     }
 

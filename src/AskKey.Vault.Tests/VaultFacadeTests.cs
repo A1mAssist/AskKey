@@ -660,7 +660,7 @@ public sealed class VaultFacadeTests
         using var recoveryVault = new Vault(recoveryStore, recoveryKey, () => Now,
             new BrokerApprovalStateMachine(clock: () => Now, authenticate: _ => true),
             root.Combine("deliveries-recovery"), configuration, recoveryKeys);
-        var journal = new FileLocalVaultEraseJournalStore(configuration.LocalEraseJournalFile);
+        using var journal = new FileLocalVaultEraseJournalStore(configuration.LocalEraseJournalFile, recoveryKey);
         journal.Save(LocalVaultEraseState.DeliveriesCleared);
         recoveryVault.RecoverInterruptedLocalErase();
         Assert.True(recoveryVault.IsLocked);

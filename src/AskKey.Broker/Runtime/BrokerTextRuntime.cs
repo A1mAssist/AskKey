@@ -177,6 +177,8 @@ public sealed class BrokerTextRuntime
     private readonly TimeSpan _terminationGrace;
     private readonly TimeSpan _forceKillGrace;
 
+    internal Action? AfterExecutableValidation { get; init; }
+
     public BrokerTextRuntime(
         CredentialResolver resolveCredentials,
         Action? beforeSpawn = null,
@@ -304,13 +306,14 @@ public sealed class BrokerTextRuntime
         // poison this operation ID, or the retry after the user unlocks would replay
         // the failure instead of running the command.
         _beforeRequest();
-        return _operations.Perform(request, cancellation, () => RunOnce(request, channel, cancellation));
+        return _operations.Perform(request, cancellation, executable => RunOnce(request, channel, cancellation, executable!));
     }
 
     private BrokerTextRunResult RunOnce(
         BrokerTextRunRequest request,
         BrokerRuntimeChannel channel,
-        BrokerCancellation cancellation)
+        BrokerCancellation cancellation,
+        BrokerRunExecutable executable)
     {
         if (request.WorkingDirectory is { } directory)
         {
@@ -352,7 +355,7 @@ public sealed class BrokerTextRuntime
             var spawn = () =>
             {
                 cancellation.Check();
-                process = Spawn(request, environment);
+                process = Spawn(request, environment, executable);
                 return process;
             };
             if (lease is not null)
@@ -494,7 +497,8 @@ public sealed class BrokerTextRuntime
 
     private System.Diagnostics.Process Spawn(
         BrokerTextRunRequest request,
-        IReadOnlyDictionary<string, string> environment)
+        IReadOnlyDictionary<string, string> environment,
+        BrokerRunExecutable executable)
     {
         var startInfo = new System.Diagnostics.ProcessStartInfo
         {
@@ -514,15 +518,23 @@ public sealed class BrokerTextRuntime
         if (request.WorkingDirectory is { } directory) startInfo.WorkingDirectory = directory;
 
         var process = new System.Diagnostics.Process { StartInfo = startInfo };
-        _beforeSystemSpawn();
         try
         {
+            _beforeSystemSpawn();
+            using var target = executable.OpenForSpawn(startInfo.FileName);
+            startInfo.FileName = target.Path;
+            AfterExecutableValidation?.Invoke();
             if (!process.Start()) throw new BrokerTextRuntimeException(BrokerTextRuntimeError.SpawnFailed);
         }
         catch (global::System.ComponentModel.Win32Exception)
         {
             process.Dispose();
             throw new BrokerTextRuntimeException(BrokerTextRuntimeError.SpawnFailed);
+        }
+        catch
+        {
+            process.Dispose();
+            throw;
         }
 
         return process;
@@ -583,6 +595,7 @@ internal sealed class BrokerRuntimeOperations
         public bool InFlight { get; set; }
         public BrokerTextRunResult? Result { get; set; }
         public Exception? Error { get; set; }
+        public BrokerRunExecutable? Executable { get; set; }
     }
 
     private readonly object _lock = new();
@@ -601,6 +614,13 @@ internal sealed class BrokerRuntimeOperations
         BrokerTextRunRequest request,
         BrokerCancellation cancellation,
         Func<BrokerTextRunResult> operation)
+        => Perform(request, cancellation, _ => operation(), bindExecutable: false);
+
+    public BrokerTextRunResult Perform(
+        BrokerTextRunRequest request,
+        BrokerCancellation cancellation,
+        Func<BrokerRunExecutable?, BrokerTextRunResult> operation,
+        bool bindExecutable = true)
     {
         BrokerTextRuntime.ValidateRequestBeforeReceipt(request);
         // Swift keys the receipt by SHA256(operationID); a hex projection keeps
@@ -662,7 +682,9 @@ internal sealed class BrokerRuntimeOperations
         Exception? failure = null;
         try
         {
-            result = operation();
+            // Retain the first pre-approval snapshot across approval-required retries.
+            if (bindExecutable) entry.Executable ??= BrokerRunExecutable.Capture(request.Command[0]);
+            result = operation(entry.Executable);
         }
         catch (Exception error)
         {
@@ -675,7 +697,9 @@ internal sealed class BrokerRuntimeOperations
             // this failure or the retry would replay it forever.
             if (failure is BrokerProviderException { Error: BrokerProviderError.VaultLocked })
             {
-                _entries.Remove(identifier);
+                // A pending approval still belongs to its original executable snapshot.
+                if (entry.Result?.ResultKind != BrokerTextRunResult.Kind.ApprovalRequired)
+                    _entries.Remove(identifier);
             }
             else
             {

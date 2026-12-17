@@ -8,6 +8,7 @@ public enum BrokerTextRuntimeError
     InvalidWorkingDirectory,
     InvalidCredentialMapping,
     UnresolvedExecutable,
+    ExecutableChanged,
     SpawnDeadlineExpired,
     SpawnFailed,
 }

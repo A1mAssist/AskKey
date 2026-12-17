@@ -41,6 +41,9 @@ public sealed class AppHost : IDisposable
     private ApprovalWindow? _activeApproval;
     private bool _sessionLocked;
     private bool _lockedApprovalReminderPosted;
+    private bool _localEraseRecoveryNoticeShown;
+    private bool _legacyGroupRecoveryNoticeShown;
+    private bool _reviewingLegacyGroups;
     private bool _helloAutoAttempted;
     private int _unlockInProgress;
     private readonly object _unlockCooldownGate = new();
@@ -62,6 +65,7 @@ public sealed class AppHost : IDisposable
     public Preferences Preferences => _preferences;
     public int PendingCount => _pendingCount;
     public bool IsAgentAccessPaused { get; private set; }
+    public bool NeedsLegacyGroupRecovery => !Vault.IsLocked && Vault.HasLegacyCredentialGroups;
 
     /// <summary>True when high security mode prevented the automatic unlock at startup.</summary>
     public bool IsLockedAtStartup { get; private set; }
@@ -130,6 +134,8 @@ public sealed class AppHost : IDisposable
             string.Equals(argument, "--background", StringComparison.OrdinalIgnoreCase));
         var showWindow = !_preferences.HasCompletedOnboarding || !background;
         if (showWindow) ShowMainWindow();
+        ExplainLocalEraseRecovery(background: !showWindow);
+        ExplainLegacyGroupRecovery(background: !showWindow);
         if (!IsLockedAtStartup) return;
         if (!showWindow)
         {
@@ -281,6 +287,88 @@ public sealed class AppHost : IDisposable
         if (!RequireUnlocked()) return;
         ShowMainWindow();
         _mainWindow?.ShowAgentAccess();
+    }
+
+    private void ExplainLocalEraseRecovery(bool background = false)
+    {
+        if (Vault.IsLocked || !Vault.HasUnverifiedLocalEraseJournal || _localEraseRecoveryNoticeShown) return;
+        _localEraseRecoveryNoticeShown = true;
+        var message = Loc.T("Automatic erase recovery stopped because its record could not be verified. Your vault data was kept. Open Settings to keep this library or start a new erase.");
+        if (background)
+            _tray?.ShowNotification(Loc.T("Automatic erase recovery stopped"), message, ShowSettings);
+        else
+            Dialogs.ShowInfo(message);
+    }
+
+    public void KeepLocalLibrary()
+    {
+        using var activity = BeginActivity();
+        Vault.KeepLocalLibrary(new ManagementAuthenticator(reason => _authentication.Confirm(Loc.T(reason))));
+        SettingsChanged?.Invoke();
+        _mainWindow?.RefreshAll();
+    }
+
+    private void ExplainLegacyGroupRecovery(bool background = false)
+    {
+        if (!NeedsLegacyGroupRecovery || _legacyGroupRecoveryNoticeShown) return;
+        _legacyGroupRecoveryNoticeShown = true;
+        var message = Loc.T("Legacy groups need your review before group changes or backups can continue. Your credentials remain available. Open Settings to review legacy groups.");
+        if (background)
+            _tray?.ShowNotification(Loc.T("Review legacy groups"), message, ShowSettings);
+        else
+            Dialogs.ShowInfo(message);
+    }
+
+    public async Task<bool> ReviewLegacyCredentialGroupsAsync(Microsoft.UI.Xaml.Window? owner = null)
+    {
+        if (!NeedsLegacyGroupRecovery) return true;
+        if (_reviewingLegacyGroups) return false;
+        _reviewingLegacyGroups = true;
+        using var activity = BeginActivity();
+        try
+        {
+            var fresh = new ManagementAuthenticator(reason => _authentication.Confirm(Loc.T(reason)));
+            LegacyCredentialGroupMigrationPlan? plan;
+            try { plan = PrepareLegacyCredentialGroupReview(Vault, fresh); }
+            catch (VaultException error) when (error.Code is VaultErrorCode.DatabaseError
+                or VaultErrorCode.DecryptionFailed or VaultErrorCode.InvalidCredentialName)
+            {
+                if (!await Dialogs.ConfirmAsync(owner ?? _mainWindow, "Legacy groups could not be reviewed",
+                        "Discard only the unreadable legacy group configuration? Empty group names stored only there will be lost. Verified groups and all credentials will be kept. Cancel keeps the original configuration.",
+                        "Discard legacy configuration", destructive: true)) return false;
+                Vault.DiscardLegacyCredentialGroups(fresh);
+                NotifyCredentialsChanged();
+                return true;
+            }
+            if (plan is null) return true;
+            var selected = await Dialogs.SelectLegacyCredentialGroupsAsync(owner ?? _mainWindow,
+                plan.UnverifiedEmptyGroupNames, this);
+            if (selected is null) return false;
+            Vault.ConfirmLegacyCredentialGroupMigration(plan, selected, fresh);
+            NotifyCredentialsChanged();
+            return true;
+        }
+        catch (VaultException error) when (error.Code == VaultErrorCode.ManagementAuthenticationRequired)
+        {
+            return false;
+        }
+        catch (Exception error)
+        {
+            ShowError(error.Message);
+            return false;
+        }
+        finally { _reviewingLegacyGroups = false; }
+    }
+
+    internal static LegacyCredentialGroupMigrationPlan? PrepareLegacyCredentialGroupReview(
+        global::AskKey.Vault.Vault vault, ManagementAuthenticator fresh)
+    {
+        // One immediate confirmation covers opening management and preparing this review.
+        var confirmed = false;
+        var review = new ManagementAuthenticator(reason => confirmed || (confirmed = fresh.Confirm(reason)));
+        if (!vault.HasActiveManagementSession)
+            vault.BeginManagementSession(review, "Review legacy credential groups");
+        return vault.PrepareLegacyCredentialGroupMigration(review);
     }
 
     /// <summary>Every content entry point goes through the lock screen while the vault is locked.</summary>
@@ -495,11 +583,13 @@ public sealed class AppHost : IDisposable
         ApplySecurityPreferences();
         IsAgentAccessPaused = SafeIsAgentAccessPaused();
         _tray?.UpdatePaused(IsAgentAccessPaused);
+        ExplainLegacyGroupRecovery();
         NotifyCredentialsChanged();
         RefreshPendingCount();
         AgentAccessChanged?.Invoke();
         LockStateChanged?.Invoke();
         ExplainAdoptedPause();
+        ExplainLocalEraseRecovery();
     }
 
     /// <summary>
@@ -967,6 +1057,14 @@ public sealed class AppHost : IDisposable
             try
             {
                 using var activity = BeginActivity();
+                if (decision.Kind != BrokerApprovalDecisionKind.Deny
+                    && pending.Request.Operation != BrokerApprovalOperation.Read
+                    && !ApprovalDetailsContent.CanApprove(pending.Request.Operation,
+                        FrozenWriteSummary(pending), FrozenOrganizationSummary(pending), FileWriteSummary(pending.RequestId)))
+                {
+                    _dispatcher.TryEnqueue(() => ShowError(Loc.T("The frozen changes are unavailable. Reject this request and ask the Agent to submit it again.")));
+                    return;
+                }
                 if (group is not null)
                     Vault.ApproveGroupAllowance(pending, group, decision.Duration!.Value);
                 else Vault.ApprovalRequests.Decide(pending.RequestId, pending.Capability, decision);

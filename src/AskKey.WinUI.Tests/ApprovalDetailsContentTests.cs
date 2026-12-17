@@ -1,4 +1,5 @@
 using AskKey.Broker.Approval;
+using AskKey.Broker.FileWrite;
 using AskKey.Broker.Protocol;
 using AskKey.Vault;
 using Microsoft.Win32;
@@ -128,13 +129,68 @@ public sealed class ApprovalDetailsContentTests
             ApprovalDetailsContent.Title(pending, write));
     }
 
-    private static BrokerCredentialComponentSummary Component(string name, string digest) => new()
+    [Theory]
+    [InlineData(BrokerApprovalOperation.Create)]
+    [InlineData(BrokerApprovalOperation.Modify)]
+    [InlineData(BrokerApprovalOperation.Delete)]
+    [InlineData(BrokerApprovalOperation.Organize)]
+    public void MissingFrozenSummaryOffersNoApprovalPath(BrokerApprovalOperation operation)
+    {
+        Assert.False(ApprovalDetailsContent.CanApprove(operation, null, null, null));
+        var pending = new BrokerPendingApproval("request", "capability",
+            new BrokerApprovalOperationRequest("op", "id", "id", operation, "digest"));
+        var rows = ApprovalDetailsContent.Build(pending, null, null, null, false, 30);
+        Assert.Contains(rows, row => row.Text.Contains("unavailable"));
+    }
+
+    [Fact]
+    public void ReadApprovalAndAvailableFrozenSummariesRemainUsable()
+    {
+        Assert.True(ApprovalDetailsContent.CanApprove(BrokerApprovalOperation.Read, null, null, null));
+        Assert.True(ApprovalDetailsContent.CanApprove(BrokerApprovalOperation.Organize, null,
+            new BrokerOrganizationSummary(Array.Empty<BrokerOrganizationSummary.Operation>()), null));
+        var file = new BrokerFileWriteSummary
+        {
+            TargetId = "id", Operation = BrokerApprovalOperation.Modify, PayloadKind = BrokerCatalogPayloadKind.File,
+            OriginalFilename = "file.pem", ByteCount = 4, Digest = "digest", PayloadMasked = true,
+            State = BrokerRequestState.Pending,
+        };
+        Assert.True(ApprovalDetailsContent.CanApprove(BrokerApprovalOperation.Modify, null, null, file));
+        Assert.False(ApprovalDetailsContent.CanApprove(BrokerApprovalOperation.Create, null, null, file));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeliveryAndMaskingChangesShowBothStatesEvenWhenTheValueAlsoChanges(bool valueChanged)
+    {
+        var write = new BrokerCredentialWriteSummary
+        {
+            CredentialName = "Staging API", Operation = BrokerApprovalOperation.Modify,
+            Before = new[] { Component("Token", "old", CredentialComponentDelivery.None) },
+            After = new[] { Component("TOKEN", valueChanged ? "new" : "old",
+                CredentialComponentDelivery.EnvironmentVariable("DEPLOY_KEY"), masked: false) },
+        };
+        var pending = new BrokerPendingApproval("request", "capability", new BrokerApprovalOperationRequest(
+            "op", "id", "id", BrokerApprovalOperation.Modify, "digest", credentialName: write.CredentialName));
+
+        var rows = ApprovalDetailsContent.Build(pending, write, null, null, false, 30);
+
+        Assert.Contains(rows, row => row.Label == "Changes"
+            && row.Text.Contains("Delivery: kept in Ask Key only, never given to agents → given to programs as environment variable DEPLOY_KEY")
+            && row.Text.Contains("Masking: On → Off"));
+        Assert.False(ApprovalDetailsContent.IsValueOnlyModify(write));
+        Assert.Equal(valueChanged, ApprovalDetailsContent.HasRevealableValue(write));
+    }
+
+    private static BrokerCredentialComponentSummary Component(string name, string digest,
+        CredentialComponentDelivery? delivery = null, bool masked = true) => new()
     {
         Name = name,
         PayloadKind = BrokerCatalogPayloadKind.Text,
         ByteCount = 4,
-        Delivery = CredentialComponentDelivery.EnvironmentVariable("VALUE"),
-        Masked = true,
+        Delivery = delivery ?? CredentialComponentDelivery.EnvironmentVariable("VALUE"),
+        Masked = masked,
         ValueDigest = digest,
     };
 }

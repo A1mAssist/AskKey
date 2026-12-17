@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -39,11 +40,26 @@ public interface ILocalVaultEraseJournalStore
 /// Port of FileLocalVaultEraseJournalStore. The journal is private, regular-file
 /// only, and saved through a flushed temporary file before replacement.
 /// </summary>
-public sealed class FileLocalVaultEraseJournalStore : ILocalVaultEraseJournalStore
+public sealed class FileLocalVaultEraseJournalStore : ILocalVaultEraseJournalStore, IDisposable
 {
+    private sealed record Envelope(int Version, string State, byte[] Nonce, byte[] Tag);
+    private const int MaximumSize = 4096;
+    private static readonly byte[] TagLabel = "AskKey local erase journal v1\0"u8.ToArray();
     private readonly string _path;
+    private readonly byte[]? _authenticationKey;
+    private byte[]? _nonce;
 
-    public FileLocalVaultEraseJournalStore(string path) => _path = path;
+    public FileLocalVaultEraseJournalStore(string path, ReadOnlySpan<byte> vaultKey = default)
+    {
+        _path = path;
+        if (!vaultKey.IsEmpty)
+        {
+            if (vaultKey.Length != VaultCrypto.KeyByteCount) throw Invalid();
+            _authenticationKey = new byte[32];
+            HKDF.DeriveKey(HashAlgorithmName.SHA256, vaultKey, _authenticationKey, salt: [],
+                info: "AskKey local erase journal key v1\0"u8);
+        }
+    }
 
     public string Path => _path;
 
@@ -54,14 +70,35 @@ public sealed class FileLocalVaultEraseJournalStore : ILocalVaultEraseJournalSto
             if (Directory.Exists(_path)) throw Invalid();
             return null;
         }
-        FileInfo info;
         try
         {
-            info = new FileInfo(_path);
-            if ((info.Attributes & FileAttributes.Directory) != 0 || info.LinkTarget is not null)
+            var info = new FileInfo(_path);
+            if ((info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0
+                || info.LinkTarget is not null || !PrivateFileSystem.IsPrivateFile(_path))
             {
                 throw Invalid();
             }
+            using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length > MaximumSize || _authenticationKey is null) throw Invalid();
+            var bytes = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(bytes);
+            var record = JsonSerializer.Deserialize<Envelope>(bytes) ?? throw Invalid();
+            if (record.Version != 1 || record.Nonce is not { Length: 32 }
+                || record.Tag is not { Length: 32 }) throw Invalid();
+            var state = record.State switch
+            {
+                "confirmed" => LocalVaultEraseState.Confirmed,
+                "operationsQuiesced" => LocalVaultEraseState.OperationsQuiesced,
+                "deliveriesCleared" => LocalVaultEraseState.DeliveriesCleared,
+                "backupsStopped" => LocalVaultEraseState.BackupsStopped,
+                "dataDeleted" => LocalVaultEraseState.DataDeleted,
+                "keyDeleted" => LocalVaultEraseState.KeyDeleted,
+                _ => throw Invalid(),
+            };
+            if (!CryptographicOperations.FixedTimeEquals(record.Tag, Tag(state, record.Nonce)))
+                throw Invalid();
+            _nonce = record.Nonce;
+            return state;
         }
         catch (LocalVaultEraseException)
         {
@@ -71,31 +108,13 @@ public sealed class FileLocalVaultEraseJournalStore : ILocalVaultEraseJournalSto
         {
             throw Invalid();
         }
-
-        string? raw;
-        try
-        {
-            raw = JsonSerializer.Deserialize<string>(File.ReadAllText(_path, Encoding.UTF8));
-        }
-        catch (Exception)
-        {
-            throw Invalid();
-        }
-        return raw switch
-        {
-            "confirmed" => LocalVaultEraseState.Confirmed,
-            "operationsQuiesced" => LocalVaultEraseState.OperationsQuiesced,
-            "deliveriesCleared" => LocalVaultEraseState.DeliveriesCleared,
-            "backupsStopped" => LocalVaultEraseState.BackupsStopped,
-            "dataDeleted" => LocalVaultEraseState.DataDeleted,
-            "keyDeleted" => LocalVaultEraseState.KeyDeleted,
-            _ => throw Invalid(),
-        };
     }
 
     public void Save(LocalVaultEraseState state)
     {
-        if (Directory.Exists(_path)) throw Invalid();
+        if (_authenticationKey is null || Directory.Exists(_path)) throw Invalid();
+        if (File.Exists(_path) && (File.GetAttributes(_path) & FileAttributes.ReparsePoint) != 0)
+            throw Invalid();
         var directory = System.IO.Path.GetDirectoryName(_path)
             ?? throw VaultException.Database("The local erase journal path is invalid.");
         PrivateFileSystem.CreatePrivateDirectory(directory);
@@ -105,7 +124,9 @@ public sealed class FileLocalVaultEraseJournalStore : ILocalVaultEraseJournalSto
             using (var stream = PrivateFileSystem.CreatePrivateFile(temporary, FileMode.CreateNew,
                        FileAccess.Write, FileShare.None))
             {
-                var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(WireValue(state)));
+                _nonce ??= RandomNumberGenerator.GetBytes(32);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(
+                    new Envelope(1, WireValue(state), _nonce, Tag(state, _nonce)));
                 stream.Write(bytes, 0, bytes.Length);
                 stream.Flush(flushToDisk: true);
             }
@@ -124,6 +145,21 @@ public sealed class FileLocalVaultEraseJournalStore : ILocalVaultEraseJournalSto
         if (File.Exists(_path)) File.Delete(_path);
     }
 
+    public void Dispose()
+    {
+        if (_authenticationKey is not null) CryptographicOperations.ZeroMemory(_authenticationKey);
+    }
+
+    private byte[] Tag(LocalVaultEraseState state, byte[] nonce)
+    {
+        var stateBytes = Encoding.UTF8.GetBytes(WireValue(state));
+        var payload = new byte[TagLabel.Length + nonce.Length + stateBytes.Length];
+        TagLabel.CopyTo(payload, 0);
+        nonce.CopyTo(payload, TagLabel.Length);
+        stateBytes.CopyTo(payload, TagLabel.Length + nonce.Length);
+        return HMACSHA256.HashData(_authenticationKey ?? throw Invalid(), payload);
+    }
+
     private static string WireValue(LocalVaultEraseState state) => state switch
     {
         LocalVaultEraseState.Confirmed => "confirmed",
@@ -131,7 +167,8 @@ public sealed class FileLocalVaultEraseJournalStore : ILocalVaultEraseJournalSto
         LocalVaultEraseState.DeliveriesCleared => "deliveriesCleared",
         LocalVaultEraseState.BackupsStopped => "backupsStopped",
         LocalVaultEraseState.DataDeleted => "dataDeleted",
-        _ => "keyDeleted",
+        LocalVaultEraseState.KeyDeleted => "keyDeleted",
+        _ => throw Invalid(),
     };
 
     private static LocalVaultEraseException Invalid()
@@ -157,6 +194,20 @@ public sealed class MemoryLocalVaultEraseJournalStore : ILocalVaultEraseJournalS
 public sealed partial class Vault
 {
     private readonly object _localEraseLock = new();
+    public bool HasUnverifiedLocalEraseJournal { get; private set; }
+
+    public void KeepLocalLibrary(ManagementAuthenticator authenticator)
+    {
+        if (!authenticator.Confirm("Keep the local Ask Key vault"))
+            throw new LocalVaultEraseException(LocalVaultEraseError.AuthenticationRequired);
+        lock (_localEraseLock)
+        {
+            using var journal = new FileLocalVaultEraseJournalStore(
+                _configuration.LocalEraseJournalFile, RequireKey());
+            journal.Clear();
+            HasUnverifiedLocalEraseJournal = false;
+        }
+    }
 
     public void EraseLocalLibrary(string confirmation, LocalVaultEraseLanguage language,
         ManagementAuthenticator authenticator)
@@ -173,8 +224,11 @@ public sealed partial class Vault
 
         lock (_localEraseLock)
         {
-            var journal = LocalEraseJournal;
-            if (journal.Load() is null) journal.Save(LocalVaultEraseState.Confirmed);
+            using var journal = new FileLocalVaultEraseJournalStore(
+                _configuration.LocalEraseJournalFile, RequireKey());
+            // A fresh confirmation supersedes an old, possibly unverified request.
+            journal.Save(LocalVaultEraseState.Confirmed);
+            HasUnverifiedLocalEraseJournal = false;
             RecoverLocalEraseForward(journal);
         }
     }
@@ -191,11 +245,22 @@ public sealed partial class Vault
             throw new LocalVaultEraseException(LocalVaultEraseError.ConfirmationMismatch);
         }
 
-        lock (_localEraseLock)
+        var resetKey = RandomNumberGenerator.GetBytes(VaultCrypto.KeyByteCount);
+        try
         {
-            var journal = LocalEraseJournal;
-            if (journal.Load() is null) journal.Save(LocalVaultEraseState.Confirmed);
-            RecoverLocalEraseForward(journal);
+            lock (_localEraseLock)
+            {
+                // No vault key is available: only this confirmed process can resume the reset.
+                using var journal = new FileLocalVaultEraseJournalStore(
+                    _configuration.LocalEraseJournalFile, resetKey);
+                journal.Save(LocalVaultEraseState.Confirmed);
+                HasUnverifiedLocalEraseJournal = false;
+                RecoverLocalEraseForward(journal);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(resetKey);
         }
     }
 
@@ -203,14 +268,26 @@ public sealed partial class Vault
     {
         lock (_localEraseLock)
         {
-            var journal = LocalEraseJournal;
+            using var journal = new FileLocalVaultEraseJournalStore(
+                _configuration.LocalEraseJournalFile, Key ?? []);
             if (journal.Load() is null) return;
             RecoverLocalEraseForward(journal);
         }
     }
 
-    private ILocalVaultEraseJournalStore LocalEraseJournal
-        => new FileLocalVaultEraseJournalStore(_configuration.LocalEraseJournalFile);
+    private void RecoverLocalEraseAfterUnlock()
+    {
+        try
+        {
+            RecoverInterruptedLocalErase();
+            HasUnverifiedLocalEraseJournal = false;
+        }
+        catch (LocalVaultEraseException error) when (error.Error == LocalVaultEraseError.InvalidJournal)
+        {
+            // Preserve the library; only a new authenticated user decision may discard or erase it.
+            HasUnverifiedLocalEraseJournal = true;
+        }
+    }
 
     private void RecoverLocalEraseForward(ILocalVaultEraseJournalStore journal)
     {

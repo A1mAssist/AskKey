@@ -192,6 +192,25 @@
             </Grid>
             <Border Height="1" Background="{ThemeResource LineBrush}"/>
             <StackPanel>
+              <Border x:Name="EraseRecoveryPanel" Style="{StaticResource InsetCardStyle}"
+                      Background="{ThemeResource WarningSoftBrush}" Margin="16,14,16,0" Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                  <TextBlock local:Loc.Key="Automatic erase recovery stopped" Style="{StaticResource HeadlineStyle}"/>
+                  <TextBlock local:Loc.Key="The erase record could not be verified. Your vault data was kept. Keep this library to dismiss the record, or start a new erase below."
+                             Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"/>
+                  <Button local:Loc.Key="Keep this library" Style="{StaticResource SecondaryButtonStyle}"
+                          HorizontalAlignment="Left" Click="KeepLibrary_Click"/>
+                </StackPanel>
+              </Border>
+              <Border x:Name="LegacyGroupsPanel" Style="{StaticResource InsetCardStyle}" Margin="16,14,16,0" Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                  <TextBlock local:Loc.Key="Review legacy groups" Style="{StaticResource HeadlineStyle}"/>
+                  <TextBlock local:Loc.Key="Legacy groups need your review before group changes or backups can continue. Your credentials remain available."
+                             Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"/>
+                  <Button local:Loc.Key="Authenticate to review" Style="{StaticResource SecondaryButtonStyle}"
+                          HorizontalAlignment="Left" Click="ReviewLegacyGroups_Click"/>
+                </StackPanel>
+              </Border>
               <Grid Margin="16,14">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>

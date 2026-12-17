@@ -20,6 +20,7 @@ public partial class ApprovalWindow : Window
     private readonly BrokerCredentialWriteSummary? _write;
     private readonly BrokerOrganizationSummary? _organization;
     private readonly BrokerFileWriteSummary? _file;
+    private readonly bool _canApprove;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _timer;
     private readonly TaskCompletionSource<bool> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _decided;
@@ -40,8 +41,10 @@ public partial class ApprovalWindow : Window
         _file = _host.FileWriteSummary(pending.RequestId);
 
         var request = pending.Request;
+        _canApprove = ApprovalDetailsContent.CanApprove(request.Operation, _write, _organization, _file);
         RequesterText.Text = ApprovalDetailsContent.Title(pending, _write);
-        ActionText.Text = request.Operation == BrokerApprovalOperation.Read
+        ActionText.Text = !_canApprove ? Loc.T("The frozen changes are unavailable. Reject this request and ask the Agent to submit it again.")
+            : request.Operation == BrokerApprovalOperation.Read
             ? "" : ApprovalDetailsContent.Subtitle(pending, _write, _organization) ?? OperationDescription(request.Operation);
         ActionText.Visibility = request.Operation == BrokerApprovalOperation.Read ? Visibility.Collapsed : Visibility.Visible;
 
@@ -63,17 +66,20 @@ public partial class ApprovalWindow : Window
             MappingsText.Visibility = Visibility.Collapsed;
         }
 
-        TimedButton.Visibility = request.Operation == BrokerApprovalOperation.Read
+        AllowButton.Visibility = _canApprove ? Visibility.Visible : Visibility.Collapsed;
+        AllowButton.IsEnabled = _canApprove;
+        if (!_canApprove) Loc.SetKey(DenyButton, "Reject");
+        TimedButton.Visibility = _canApprove && request.Operation == BrokerApprovalOperation.Read
                                  && _host.Preferences.TimedAllowanceEnabled ? Visibility.Visible : Visibility.Collapsed;
         TimedButton.Content = Loc.F("Allow for {0} minutes", _host.Preferences.DefaultTimedAllowanceMinutes);
         _groupAllowance = _host.Vault.PrepareGroupAllowance(pending);
         if (_groupAllowance is { } group)
         {
             GroupAllowancePanel.Visibility = Visibility.Visible;
-            var label = Loc.F("Apply timed access to {0} ({1} credentials)", group.Group, group.MemberNames.Count);
+            var label = Loc.F("Apply timed access to {0} ({1} credentials)", ApprovalText.Escape(group.Group), group.MemberNames.Count);
             GroupAllowanceLabel.Text = label;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(GroupAllowanceToggle, label);
-            GroupMembersText.Text = string.Join(" · ", group.MemberNames);
+            GroupMembersText.Text = string.Join(" · ", group.MemberNames.Select(name => ApprovalText.Escape(name)));
             GroupAllowanceToggle.Checked += (_, _) => TimedButton.Content =
                 Loc.F("Allow group for {0} minutes", _host.Preferences.DefaultTimedAllowanceMinutes);
             GroupAllowanceToggle.Unchecked += (_, _) => TimedButton.Content =
@@ -107,9 +113,9 @@ public partial class ApprovalWindow : Window
 
     private void PopulateFileCard()
     {
-        if (_file is null) return;
+        if (_file is null || !_canApprove) return;
         FileCard.Visibility = Visibility.Visible;
-        FileSummaryText.Text = Loc.F("{0} · {1} · {2}", _file.OriginalFilename,
+        FileSummaryText.Text = Loc.F("{0} · {1} · {2}", ApprovalText.Escape(_file.OriginalFilename),
             FormatBytes(_file.ByteCount), OperationLabel(_file.Operation));
         FileDigestText.Text = _file.PreviousDigest is { } previous
             ? Loc.F("New {0}\nPrevious {1}", Short(_file.Digest), Short(previous))
@@ -123,7 +129,7 @@ public partial class ApprovalWindow : Window
         var rows = ApprovalDetailsContent.Build(_pending, _write, _organization, _file,
             _host.Preferences.TimedAllowanceEnabled, _host.Preferences.DefaultTimedAllowanceMinutes);
         foreach (var row in rows) DetailsRows.Children.Add(DetailRow(row));
-        ValueRevealCard.Visibility = ApprovalDetailsContent.HasRevealableValue(_write) ? Visibility.Visible : Visibility.Collapsed;
+        ValueRevealCard.Visibility = _canApprove && ApprovalDetailsContent.HasRevealableValue(_write) ? Visibility.Visible : Visibility.Collapsed;
         DetailsButton.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -352,7 +358,7 @@ public partial class ApprovalWindow : Window
 
     private void Decide(BrokerApprovalDecision decision, GroupAllowanceProposal? group = null)
     {
-        if (_decided) return;
+        if (_decided || !_canApprove && decision.Kind != BrokerApprovalDecisionKind.Deny) return;
         _decided = true;
         _timer.Stop();
         ClearRevealedMaterial();

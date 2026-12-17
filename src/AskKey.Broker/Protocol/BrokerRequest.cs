@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using AskKey.Broker.Approval;
 
 namespace AskKey.Broker.Protocol;
@@ -21,6 +23,8 @@ public sealed class BrokerRequest
 /// never authorization inputs.</summary>
 public sealed class BrokerTextRunRequest : IEquatable<BrokerTextRunRequest>
 {
+    private readonly bool _declarationsAreValid;
+
     public string OperationId { get; }
     public IReadOnlyList<string> Command { get; private set; }
     public IReadOnlyList<string> CredentialNames { get; }
@@ -46,6 +50,7 @@ public sealed class BrokerTextRunRequest : IEquatable<BrokerTextRunRequest>
         foreach (var pair in inheritedEnvironment ?? new Dictionary<string, string>())
             environment[pair.Key] = pair.Value;
         InheritedEnvironment = environment;
+        _declarationsAreValid = ValidDeclaration(callerName) && ValidDeclaration(callerPurpose);
         CallerName = SanitizeDeclaration(callerName);
         CallerPurpose = SanitizeDeclaration(callerPurpose);
     }
@@ -77,13 +82,14 @@ public sealed class BrokerTextRunRequest : IEquatable<BrokerTextRunRequest>
 
     public static bool ValidDeclaration(string? raw)
     {
+        if (raw is not null && raw.EnumerateRunes().Any(rune => Rune.GetUnicodeCategory(rune) is
+            UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)) return false;
         var value = SanitizeDeclaration(raw);
-        if (value is null) return true;
-        return BrokerWire.Utf8Length(value) <= BrokerLimits.MaximumFieldBytes
-            && value.All(c => !char.IsControl(c));
+        return value is null || BrokerWire.Utf8Length(value) <= BrokerLimits.MaximumFieldBytes;
     }
 
-    public bool DeclarationsAreValid => ValidDeclaration(CallerName) && ValidDeclaration(CallerPurpose);
+    public bool DeclarationsAreValid => _declarationsAreValid;
 
     public static IReadOnlyDictionary<string, string> FilteredInheritedEnvironment(
         IReadOnlyDictionary<string, string> environment)

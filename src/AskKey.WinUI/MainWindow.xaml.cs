@@ -315,6 +315,8 @@ public partial class MainWindow : Window
 
     private void RefreshGroups()
     {
+        var needsRecovery = _host.NeedsLegacyGroupRecovery;
+        LegacyGroupsButton.Visibility = needsRecovery ? Visibility.Visible : Visibility.Collapsed;
         var selected = (GroupList.SelectedItem as GroupChoice)?.Tag;
         _refreshingGroups = true;
         var items = new List<GroupChoice>
@@ -324,7 +326,8 @@ public partial class MainWindow : Window
         };
         try
         {
-            items.AddRange(_host.Vault.ListCredentialGroups().Where(g => g.Length > 0).Select(g => new GroupChoice(g, g)));
+            if (!needsRecovery)
+                items.AddRange(_host.Vault.ListCredentialGroups().Where(g => g.Length > 0).Select(g => new GroupChoice(g, g)));
         }
         catch
         {
@@ -396,6 +399,7 @@ public partial class MainWindow : Window
 
     private async void NewGroup_Click(object sender, object e)
     {
+        if (_host.NeedsLegacyGroupRecovery && !await _host.ReviewLegacyCredentialGroupsAsync(this)) return;
         var name = await Dialogs.PromptAsync(this, Loc.T("New group"), Loc.T("Group name"));
         if (string.IsNullOrWhiteSpace(name)) return;
         try
@@ -406,6 +410,9 @@ public partial class MainWindow : Window
         }
         catch (Exception error) { _host.ShowError(error.Message); }
     }
+
+    private async void ReviewLegacyGroups_Click(object sender, RoutedEventArgs e)
+        => await _host.ReviewLegacyCredentialGroupsAsync(this);
 
     private void Quit_Click(object sender, object e) => _host.Quit();
 

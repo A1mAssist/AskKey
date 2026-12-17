@@ -28,16 +28,106 @@ public sealed partial class Vault
 
     internal List<string> CredentialGroupNames(byte[] key)
     {
-        var groups = new HashSet<string>(VaultGroups.StoredGroups(Store.ConfigValue(VaultGroups.ConfigKey), key),
+        var groups = new HashSet<string>(Store.StoredCredentialGroups(key),
             StringComparer.Ordinal);
-        foreach (var record in Store.FetchAllCredentials().Concat(Store.FetchRecycledCredentials()))
-        {
-            if (record.EncryptedGroupName is { } encrypted)
-            {
-                groups.Add(VaultCrypto.Decrypt(encrypted, key));
-            }
-        }
+        groups.UnionWith(CredentialMemberGroupNames(key));
         return groups.OrderBy(value => value, StringComparer.Ordinal).ToList();
+    }
+
+    private IEnumerable<string> CredentialMemberGroupNames(byte[] key)
+        => Store.FetchAllCredentialsIncludingRecycled()
+            .Where(record => record.EncryptedGroupName is not null)
+            .Select(record => VaultCrypto.Decrypt(record.EncryptedGroupName!, key));
+
+    public bool HasLegacyCredentialGroups
+    {
+        get
+        {
+            _ = RequireKey();
+            return Store.ConfigValue(VaultGroups.LegacyConfigKey) is not null;
+        }
+    }
+
+    public LegacyCredentialGroupMigrationPlan? PrepareLegacyCredentialGroupMigration(ManagementAuthenticator authenticator)
+    {
+        RequireManagementSession();
+        if (!HasLegacyCredentialGroups) return null;
+        if (!authenticator.Confirm("Review legacy credential groups"))
+            throw VaultException.ManagementAuthenticationRequired();
+        var wasPaused = AgentAccessGate.BeginExclusiveChange();
+        try
+        {
+            RequireManagementSession();
+            var key = RequireKey();
+            return Store.RunTransaction<LegacyCredentialGroupMigrationPlan?>(() =>
+            {
+                var legacy = Store.ConfigValueInTransaction(VaultGroups.LegacyConfigKey);
+                if (legacy is null) return null;
+                var trusted = new HashSet<string>(VaultGroups.StoredGroups(
+                    Store.ConfigValueInTransaction(VaultGroups.ConfigKey), key), StringComparer.Ordinal);
+                trusted.UnionWith(CredentialMemberGroupNames(key));
+                var normalized = trusted.Select(CredentialName.Normalized).ToHashSet(StringComparer.Ordinal);
+                var candidates = VaultGroups.LegacyGroupsForReview(legacy, key)
+                    .Where(name => !normalized.Contains(CredentialName.Normalized(name)))
+                    .Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal);
+                return new LegacyCredentialGroupMigrationPlan(this, key, CredentialLibraryState(), candidates);
+            });
+        }
+        finally { AgentAccessGate.EndExclusiveChange(wasPaused); }
+    }
+
+    public void ConfirmLegacyCredentialGroupMigration(LegacyCredentialGroupMigrationPlan plan,
+        IReadOnlyList<string> selectedNames, ManagementAuthenticator authenticator)
+    {
+        RequireManagementSession();
+        if (!ReferenceEquals(plan.Owner, this) || selectedNames.Count > plan.UnverifiedEmptyGroupNames.Count)
+            throw VaultException.Changed();
+        var selected = selectedNames.ToArray();
+        if (selected.Any(name => !plan.UnverifiedEmptyGroupNames.Contains(name, StringComparer.Ordinal)))
+            throw VaultException.Changed();
+        if (!authenticator.Confirm("Recover legacy credential groups"))
+            throw VaultException.ManagementAuthenticationRequired();
+        var wasPaused = AgentAccessGate.BeginExclusiveChange();
+        try
+        {
+            RequireManagementSession();
+            var key = RequireKey();
+            Store.RunTransaction(() =>
+            {
+                if (!ReferenceEquals(key, plan.LibraryKey) || CredentialLibraryState() != plan.ExpectedState)
+                    throw VaultException.Changed();
+                var groups = new HashSet<string>(VaultGroups.StoredGroups(
+                    Store.ConfigValueInTransaction(VaultGroups.ConfigKey), key), StringComparer.Ordinal);
+                groups.UnionWith(CredentialMemberGroupNames(key));
+                groups.UnionWith(selected);
+                Store.SetConfigValueInTransaction(VaultGroups.ConfigKey, VaultGroups.Encrypt(
+                    groups.OrderBy(name => name, StringComparer.Ordinal), key));
+                Store.SetConfigValueInTransaction(VaultGroups.LegacyConfigKey, null);
+                return 0;
+            });
+            NotifySnapshotRelevantChange();
+        }
+        finally { AgentAccessGate.EndExclusiveChange(wasPaused); }
+    }
+
+    public void DiscardLegacyCredentialGroups(ManagementAuthenticator authenticator)
+    {
+        RequireManagementSession();
+        if (!authenticator.Confirm("Discard unreadable legacy credential groups"))
+            throw VaultException.ManagementAuthenticationRequired();
+        var wasPaused = AgentAccessGate.BeginExclusiveChange();
+        try
+        {
+            RequireManagementSession();
+            _ = RequireKey();
+            Store.RunTransaction(() =>
+            {
+                Store.SetConfigValueInTransaction(VaultGroups.LegacyConfigKey, null);
+                return 0;
+            });
+            NotifySnapshotRelevantChange();
+        }
+        finally { AgentAccessGate.EndExclusiveChange(wasPaused); }
     }
 
     public void CreateCredentialGroup(string rawName, ManagementAuthenticator authenticator)

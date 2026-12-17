@@ -219,6 +219,8 @@ public sealed class AgentTextWriteRequest
     {
         get
         {
+            if (!BrokerTextRunRequest.ValidDeclaration(CallerName)
+                || !BrokerTextRunRequest.ValidDeclaration(CallerPurpose)) return false;
             if (Action.ActionKind == AgentTextWriteActionKind.Organize)
             {
                 var operations = Action.OrganizationOperations ?? Array.Empty<BrokerOrganizationOperation>();

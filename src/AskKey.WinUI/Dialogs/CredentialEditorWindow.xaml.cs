@@ -97,6 +97,10 @@ public partial class CredentialEditorWindow : Window
 
     private void LoadGroups()
     {
+        var needsRecovery = _host.NeedsLegacyGroupRecovery;
+        LegacyGroupsButton.Visibility = needsRecovery ? Visibility.Visible : Visibility.Collapsed;
+        GroupCombo.IsEnabled = !needsRecovery;
+        if (needsRecovery) { GroupCombo.ItemsSource = Array.Empty<string>(); return; }
         try
         {
             GroupCombo.ItemsSource = _host.Vault.ListCredentialGroups();
@@ -105,6 +109,11 @@ public partial class CredentialEditorWindow : Window
         {
             GroupCombo.ItemsSource = Array.Empty<string>();
         }
+    }
+
+    private async void ReviewLegacyGroups_Click(object sender, RoutedEventArgs e)
+    {
+        if (await _host.ReviewLegacyCredentialGroupsAsync(this) && !_closed) LoadGroups();
     }
 
     private static void SelectTag(ComboBox combo, string tag)

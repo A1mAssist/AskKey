@@ -15,13 +15,15 @@ public partial class ImportCredentialWindow : Window
     private readonly AppHost _host;
     private readonly string _sourcePath;
     private readonly string? _group;
-    private readonly IReadOnlyList<ManagedTextCredential> _existing;
+    private IReadOnlyList<ManagedTextCredential> _existing;
     private readonly ObservableCollection<ImportRow> _rows = [];
     private readonly TaskCompletionSource<bool> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ManagedTextCredential? _conflict;
+    private CredentialImportReplacementPreview? _replacementPreview;
     private CredentialPermission _desiredPermission = CredentialPermission.Ask;
     private bool _loading = true;
     private bool _sourceLoaded;
+    private bool _replacementValid;
     private bool _saved;
     private bool _closed;
 
@@ -45,6 +47,7 @@ public partial class ImportCredentialWindow : Window
             ShowError(DescribeImportError(error));
         }
         finally { _loading = false; }
+        foreach (var row in _rows) row.PropertyChanged += ImportRow_Changed;
         UpdateConflict();
         if (Content is FrameworkElement root) root.Loaded += (_, _) => NameBox.Focus(FocusState.Programmatic);
         _host.ManagementSessionEnded += DismissForPrivacy;
@@ -139,20 +142,18 @@ public partial class ImportCredentialWindow : Window
         PermissionPanel.IsHitTestVisible = !hasConflict;
         PermissionPanel.Opacity = hasConflict ? 0.5 : 1;
         PermissionNote.Visibility = hasConflict ? Visibility.Visible : Visibility.Collapsed;
-        if (hasConflict)
+        if (_conflict is not null)
         {
-            ConflictText.Text = Loc.F("A credential named “{0}” already exists. Choose for the whole credential: skip it, or authenticate to replace it with the imported content.", _conflict!.Name);
             SkipChoice.Content = Loc.T("Skip");
             ReplaceChoice.Content = Loc.T("Authenticate and Replace");
             PermissionNote.Text = Loc.T("Replacing keeps this credential's current permission. You can change it on the credential page.");
             if (previousId != _conflict.Id) SkipChoice.IsChecked = true;
-            SelectPermission(_conflict.Permission);
         }
         else
         {
             SelectPermission(_desiredPermission);
         }
-        UpdateSaveLabel();
+        UpdateReplacementPreview();
     }
 
     private void SelectPermission(CredentialPermission permission)
@@ -180,13 +181,53 @@ public partial class ImportCredentialWindow : Window
     private void ConflictChoice_Changed(object sender, RoutedEventArgs e)
     {
         if (SaveButton is null) return;
+        UpdateReplacementPreview();
+    }
+
+    private void ImportRow_Changed(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!_closed && e.PropertyName is nameof(ImportRow.Name) or nameof(ImportRow.Mapping))
+            UpdateReplacementPreview();
+    }
+
+    private void UpdateReplacementPreview()
+    {
+        if (ReplacementPanel is null) return;
+        var replacing = _conflict is not null && ReplaceChoice.IsChecked == true;
+        if (!replacing || _replacementPreview?.Credential.Id != _conflict?.Id) _replacementPreview = null;
+        ReplacementPanel.Visibility = replacing ? Visibility.Visible : Visibility.Collapsed;
+        _replacementValid = false;
+        ReplacementRows.ItemsSource = null;
+        ReplacementErrorText.Visibility = Visibility.Collapsed;
+        if (replacing)
+        {
+            try
+            {
+                _replacementPreview ??= _host.Vault.PreviewImportedBundleReplacement(_conflict!.Id);
+                _conflict = _replacementPreview.Credential;
+                ReplacementRows.ItemsSource = ImportReplacementContent.Build(
+                    _rows.Select(row => row.ToInput()).ToArray(), _conflict);
+                _replacementValid = true;
+            }
+            catch (Exception error)
+            {
+                ReplacementErrorText.Text = DescribeImportError(error);
+                ReplacementErrorText.Visibility = Visibility.Visible;
+            }
+        }
+        if (_conflict is not null)
+        {
+            ConflictText.Text = Loc.F("A credential named “{0}” already exists. Choose for the whole credential: skip it, or authenticate to replace it with the imported content.", _conflict.Name);
+            SelectPermission(_conflict.Permission);
+        }
         UpdateSaveLabel();
     }
 
     private void UpdateSaveLabel()
     {
         if (SaveButton is null) return;
-        SaveButton.IsEnabled = _sourceLoaded && _rows.Count > 0 && !string.IsNullOrWhiteSpace(NameBox.Text);
+        SaveButton.IsEnabled = _sourceLoaded && _rows.Count > 0 && !string.IsNullOrWhiteSpace(NameBox.Text)
+            && (_conflict is null || ReplaceChoice.IsChecked != true || _replacementValid);
         SaveButton.Content = Loc.T(_conflict is null ? "Import as 1 credential"
             : ReplaceChoice.IsChecked == true ? "Confirm Import" : "Skip and Finish");
     }
@@ -209,7 +250,13 @@ public partial class ImportCredentialWindow : Window
             }
             var name = NameBox.Text.Trim();
             if (name.Length == 0) throw new InvalidOperationException(Loc.T("Enter a credential name."));
-            var components = _rows.Select(row => row.ToInput()).ToList();
+            var components = CredentialBundleValidator.ValidatedComponents(_rows.Select(row => row.ToInput()).ToArray());
+            var replacement = _replacementPreview;
+            if (_conflict is not null)
+            {
+                if (!_replacementValid || replacement is null) return;
+                _ = ImportReplacementContent.Build(components, replacement.Credential);
+            }
             var authorizationReason = _conflict is null
                 && SelectedPermission == CredentialPermission.Allowed
                 ? CredentialManagementCopy.AllowPermissionReason
@@ -218,7 +265,19 @@ public partial class ImportCredentialWindow : Window
                 ? ManagementAuthenticator.Allow
                 : _host.AuthenticateAndBeginManagement(authorizationReason);
             if (_closed) return;
-            if (_conflict is not null) _host.Vault.ReplaceImportedBundleCredential(_conflict.Id, components, auth);
+            if (replacement is not null)
+            {
+                try { _host.Vault.ReplaceImportedBundleCredential(replacement.Credential.Id, components, auth, replacement); }
+                catch (VaultException error) when (error.Code == VaultErrorCode.CredentialChanged)
+                {
+                    SkipChoice.IsChecked = true;
+                    _replacementPreview = null;
+                    _existing = _host.Vault.ListTextCredentials();
+                    UpdateConflict();
+                    ShowError(Loc.T("The credential changed after the preview. Nothing was imported. Review the updated choices before confirming again."));
+                    return;
+                }
+            }
             else
             {
                 _host.Vault.CreateBundleCredential(new BundleCredentialInput

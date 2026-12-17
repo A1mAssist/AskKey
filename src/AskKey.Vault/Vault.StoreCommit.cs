@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json.Nodes;
 using AskKey.Broker.Approval;
 using AskKey.Broker.Protocol;
 
@@ -115,8 +114,7 @@ public sealed partial class Vault
     /// </summary>
     private void CommitAgentGroupInTransaction(string name, bool creationApproved, byte[] key)
     {
-        var stored = VaultGroups.StoredGroups(Store.ConfigValueInTransaction(VaultGroups.ConfigKey), key)
-            .ToList();
+        var stored = Store.StoredCredentialGroups(key).ToList();
         var groups = new HashSet<string>(stored, StringComparer.Ordinal);
         foreach (var raw in Store.FetchAllCredentialsIncludingRecycledRaw())
         {
@@ -147,9 +145,7 @@ public sealed partial class Vault
         if (stored.Contains(name, StringComparer.Ordinal)) return;
         stored.Add(name);
         stored.Sort(StringComparer.Ordinal);
-        var json = new JsonArray(stored.Select(value => (JsonNode)JsonValue.Create(value)!).ToArray());
-        var encryptedGroups = VaultCrypto.Encrypt(VaultJson.Canonical(json), key);
-        Store.SetConfigValueInTransaction(VaultGroups.ConfigKey, Convert.ToBase64String(encryptedGroups));
+        Store.SetConfigValueInTransaction(VaultGroups.ConfigKey, VaultGroups.Encrypt(stored, key));
     }
 
     private void RequireAgentWriteCredentialUnexpired(CredentialRecord record, DateTimeOffset now)

@@ -176,7 +176,12 @@ public partial class CredentialsView : UserControl
         try
         {
             var values = new List<GroupChoice> { new(Loc.T("Ungrouped"), null) };
-            values.AddRange(_host.Vault.ListCredentialGroups().Where(group => group.Length > 0)
+            var needsRecovery = _host.NeedsLegacyGroupRecovery;
+            GroupCombo.IsEnabled = !needsRecovery;
+            var groups = needsRecovery
+                ? _credentials.Select(credential => credential.GroupName).OfType<string>().Distinct()
+                : _host.Vault.ListCredentialGroups();
+            values.AddRange(groups.Where(group => group.Length > 0)
                 .Select(group => new GroupChoice(group, group)));
             GroupCombo.ItemsSource = values;
             GroupCombo.SelectedItem = values.FirstOrDefault(choice =>

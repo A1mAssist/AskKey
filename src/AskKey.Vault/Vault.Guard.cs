@@ -15,7 +15,6 @@ public sealed partial class Vault
     {
         lock (_lifecycleLock)
         {
-            RecoverInterruptedLocalErase();
             if (Key is not null && _store is not null) return;
             var directory = _configuration.KeyMaterialDirectory;
             if (!GuardAppKeyStore.IsEnabled(directory))
@@ -28,6 +27,7 @@ public sealed partial class Vault
             // A Hello unlock is proof of possession just like the passphrase, so the same
             // leftover DPAPI slot is removed instead of becoming a silent downgrade.
             RemoveLeftoverDpapiCopies(_configuration, DpapiAppKeyStore.ForConfiguration(_configuration));
+            RecoverLocalEraseAfterUnlock();
         }
     }
 

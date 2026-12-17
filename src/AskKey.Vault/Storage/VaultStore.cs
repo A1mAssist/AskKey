@@ -698,16 +698,28 @@ public sealed partial class VaultStore : IDisposable
 
     // MARK: - Groups
 
+    public IReadOnlyList<string> StoredCredentialGroups(byte[] key)
+    {
+        lock (_gate)
+        {
+            // Legacy ciphertext is unbound and cannot prove that it contains group names.
+            if (ConfigValue(VaultGroups.LegacyConfigKey) is not null)
+            {
+                throw VaultException.Database("Legacy credential groups need confirmed recovery before group operations or backups can continue. "
+                    + "The original group configuration has been retained.");
+            }
+            return VaultGroups.StoredGroups(ConfigValue(VaultGroups.ConfigKey), key);
+        }
+    }
+
     public List<string> EditCredentialGroup(string name, byte[] key, bool deleting, string updatedAt)
     {
         lock (_gate)
         {
-            const string configKey = VaultGroups.ConfigKey;
-            var groups = new HashSet<string>(VaultGroups.StoredGroups(ConfigValue(configKey), key), StringComparer.Ordinal);
+            var groups = new HashSet<string>(StoredCredentialGroups(key), StringComparer.Ordinal);
             if (deleting) groups.Remove(name); else groups.Add(name);
-            var plaintext = System.Text.Json.JsonSerializer.Serialize(
-                groups.OrderBy(x => x, StringComparer.Ordinal).ToList());
-            SetConfigValue(configKey, Convert.ToBase64String(VaultCrypto.Encrypt(plaintext, key)));
+            SetConfigValue(VaultGroups.ConfigKey, VaultGroups.Encrypt(
+                groups.OrderBy(x => x, StringComparer.Ordinal), key));
 
             var cleared = new List<string>();
             if (!deleting) return cleared;

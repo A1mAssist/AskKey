@@ -15,13 +15,16 @@ public static class VaultCrypto
     public static byte[] Encrypt(string value, ReadOnlySpan<byte> key) => Encrypt(Encoding.UTF8.GetBytes(value), key);
 
     public static byte[] Encrypt(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key)
+        => Encrypt(data, key, default);
+
+    public static byte[] Encrypt(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData)
     {
         RequireKey(key);
         var nonce = RandomNumberGenerator.GetBytes(NonceByteCount);
         var ciphertext = new byte[data.Length];
         var tag = new byte[TagByteCount];
         using var aes = new AesGcm(key, TagByteCount);
-        aes.Encrypt(nonce, data, ciphertext, tag);
+        aes.Encrypt(nonce, data, ciphertext, tag, associatedData);
         var combined = new byte[NonceByteCount + ciphertext.Length + TagByteCount];
         nonce.CopyTo(combined, 0);
         ciphertext.CopyTo(combined, NonceByteCount);
@@ -44,6 +47,9 @@ public static class VaultCrypto
     }
 
     public static byte[] DecryptData(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key)
+        => DecryptData(data, key, default);
+
+    public static byte[] DecryptData(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData)
     {
         RequireKey(key);
         if (data.Length < NonceByteCount + TagByteCount)
@@ -58,7 +64,7 @@ public static class VaultCrypto
         try
         {
             using var aes = new AesGcm(key, TagByteCount);
-            aes.Decrypt(nonce, ciphertext, tag, plaintext);
+            aes.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
             return plaintext;
         }
         catch (CryptographicException exception)

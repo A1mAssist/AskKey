@@ -210,6 +210,57 @@ internal static class Dialogs
         await dialog.ShowAsync();
     }
 
+    internal static async Task<IReadOnlyList<string>?> SelectLegacyCredentialGroupsAsync(Window? owner,
+        IReadOnlyList<string> names, AppHost host)
+    {
+        var root = Root(owner);
+        if (root is null) return null;
+        var fields = new StackPanel { Spacing = 10 };
+        fields.Children.Add(new TextBlock
+        {
+            Text = Loc.T("These empty group names are unverified. Select only names you recognize and want to keep. Unselected legacy names will be removed; verified groups and credentials will be kept."),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var choices = names.Select(name => new CheckBox
+        {
+            Tag = name, IsChecked = false,
+            Content = new TextBlock { Text = ApprovalText.Escape(name), TextWrapping = TextWrapping.Wrap },
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        }).ToArray();
+        var list = new StackPanel { Spacing = 6 };
+        foreach (var choice in choices) list.Children.Add(choice);
+        if (choices.Length == 0) list.Children.Add(new TextBlock
+        {
+            Text = Loc.T("No unverified empty group names need keeping. Recover to finish removing the old configuration."),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        fields.Children.Add(new ScrollViewer
+        {
+            Content = list, MaxHeight = 300,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalScrollMode = ScrollMode.Disabled,
+        });
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root, Title = Loc.T("Review legacy groups"), Content = fields,
+            PrimaryButtonText = Loc.T("Recover selected groups"), CloseButtonText = Loc.T("Cancel"),
+            DefaultButton = ContentDialogButton.Close, RequestedTheme = ThemeFor(owner),
+        };
+        void DismissForPrivacy() => dialog.Hide();
+        host.ManagementSessionEnded += DismissForPrivacy;
+        try
+        {
+            return await dialog.ShowAsync() == ContentDialogResult.Primary
+                ? choices.Where(choice => choice.IsChecked == true).Select(choice => (string)choice.Tag).ToArray()
+                : null;
+        }
+        finally
+        {
+            host.ManagementSessionEnded -= DismissForPrivacy;
+            foreach (var choice in choices) { choice.Content = null; choice.Tag = null; }
+        }
+    }
+
     private static XamlRoot? Root(Window? owner)
         => (owner ?? App.CurrentWindow)?.Content?.XamlRoot;
 

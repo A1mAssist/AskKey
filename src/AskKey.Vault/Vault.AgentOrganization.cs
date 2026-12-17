@@ -424,10 +424,8 @@ public sealed partial class Vault
             foreach (var name in frozen.FinalGroupNames) groups.Add(name);
             if (!groups.SetEquals(snapshot.StoredGroups))
             {
-                var json = new JsonArray(groups.OrderBy(value => value, StringComparer.Ordinal)
-                    .Select(value => (JsonNode)JsonValue.Create(value)!).ToArray());
-                var encrypted = VaultCrypto.Encrypt(VaultJson.Canonical(json), key);
-                Store.SetConfigValueInTransaction(VaultGroups.ConfigKey, Convert.ToBase64String(encrypted));
+                Store.SetConfigValueInTransaction(VaultGroups.ConfigKey, VaultGroups.Encrypt(
+                    groups.OrderBy(value => value, StringComparer.Ordinal), key));
             }
             foreach (var record in frozen.After)
             {
@@ -460,7 +458,7 @@ public sealed partial class Vault
         return new AgentOrganizationSnapshot
         {
             Records = records,
-            StoredGroups = VaultGroups.StoredGroups(Store.ConfigValue(VaultGroups.ConfigKey), key),
+            StoredGroups = Store.StoredCredentialGroups(key),
         };
     }
 

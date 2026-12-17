@@ -91,6 +91,8 @@
               <Button Grid.Column="1" Content="+" Style="{StaticResource GhostButtonStyle}" Padding="4,0"
                       FontSize="16" Click="NewGroup_Click" local:Loc.ToolTipKey="New group"/>
             </Grid>
+            <Button x:Name="LegacyGroupsButton" local:Loc.Key="Review legacy groups" Visibility="Collapsed"
+                    Style="{StaticResource GhostButtonStyle}" HorizontalAlignment="Left" Click="ReviewLegacyGroups_Click"/>
             <ListView x:Name="GroupList" Style="{StaticResource NavListStyle}"
                       ItemContainerStyle="{StaticResource NavItemStyle}"
                       SelectionChanged="GroupList_SelectionChanged" RightTapped="GroupList_RightTapped">
